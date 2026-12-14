@@ -1,0 +1,30 @@
+
+{
+  "properties": [
+    {
+      "name": "app.jwt.secret",
+      "type": "java.lang.String",
+      "description": "JWT signing and validation secret key."
+    },
+    {
+      "name": "app.jwt.expiration",
+      "type": "java.lang.Long",
+      "description": "JWT expiration duration in milliseconds."
+    },
+    {
+      "name": "app.frontend-url",
+      "type": "java.lang.String",
+      "description": "Allowed HRMS frontend URL."
+    },
+    {
+      "name": "app.superadmin.email",
+      "type": "java.lang.String",
+      "description": "Authorized Super Admin email address."
+    },
+    {
+      "name": "app.admin.email",
+      "type": "java.lang.String",
+      "description": "Authorized Admin email address."
+    }
+  ]
+}

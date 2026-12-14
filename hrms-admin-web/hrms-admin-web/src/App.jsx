@@ -1,0 +1,569 @@
+
+
+
+import { useState, useEffect } from 'react';
+
+import {
+  Routes,
+  Route,
+  NavLink,
+  Navigate,
+  useNavigate,
+  useLocation,
+} from 'react-router-dom';
+
+import {
+  Home,
+  Users,
+  CheckSquare,
+  CalendarCheck,
+  Leaf,
+  Layers,
+  Video,
+  Megaphone,
+  Network,
+  Coins,
+  Settings as Cog,
+  ShieldCheck,
+  Search,
+  Crown,
+  CalendarDays,
+  CalendarRange,
+} from 'lucide-react';
+
+import * as P from './pages';
+
+import * as D from './dashboards';
+
+import * as P2 from './pages2';
+
+import { CalendarPage } from './calendar';
+
+import Login from './login';
+import EmployeeApp from './employee';
+import TaskCenter from './tasks';
+
+// NEW NOTIFICATION COMPONENT
+
+import NotificationBell from './notifications';
+
+// ==========================================
+// SIDEBAR NAVIGATION
+// ==========================================
+
+const NAV = [
+
+  ['/', 'Dashboard', Home],
+
+  ['/employees', 'Employees', Users],
+
+  ['/tasks', 'Tasks', CheckSquare],
+
+  ['/attendance', 'Attendance', CalendarCheck],
+
+  ['/leaves', 'Leaves', Leaf],
+
+  ['/updates', 'Work updates', Layers],
+
+  ['/calendar', 'Calendar', CalendarRange],
+
+  ['/meetings', 'Meetings', Video],
+
+  ['/announcements', 'Announcements', Megaphone],
+
+  ['/departments', 'Departments', Network],
+
+  ['/payrolls', 'Payrolls', Coins],
+
+  ['/settings', 'Settings', Cog],
+
+  ['/admins', 'Admins', ShieldCheck, 1],
+
+];
+
+// ==========================================
+// MAIN APPLICATION
+// ==========================================
+
+export default function App() {
+
+  const [user, setUser] = useState(() =>
+
+    JSON.parse(
+      localStorage.getItem('user') || 'null'
+    )
+  );
+
+  const [q, setQ] = useState('');
+
+  const nav = useNavigate();
+
+  const loc = useLocation();
+
+  const [menu, setMenu] = useState(false);
+
+  useEffect(() => { setMenu(false); }, [loc.pathname]);
+
+  // ========================================
+  // LOGIN SCREEN
+  // ========================================
+
+  if (!user) {
+
+    return <Login setUser={setUser} />;
+  }
+
+  if (user.role === 'employee') {
+    return (
+      <EmployeeApp
+        user={user}
+        onLogout={() => {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          setUser(null);
+          nav('/');
+        }}
+      />
+    );
+  }
+
+  const sa = String(
+    user.role || ''
+  ).toLowerCase() === 'superadmin';
+
+  // ========================================
+  // LOGOUT
+  // ========================================
+
+  const out = () => {
+
+    localStorage.removeItem('token');
+
+    localStorage.removeItem('user');
+
+    setUser(null);
+  };
+
+  // ========================================
+  // USER INITIALS
+  // ========================================
+
+  const initials = String(
+    user.name || 'User'
+  )
+
+    .split(' ')
+
+    .filter(Boolean)
+
+    .map(word => word[0])
+
+    .join('')
+
+    .slice(0, 2)
+
+    .toUpperCase();
+
+  // ========================================
+  // MAIN APPLICATION UI
+  // ========================================
+
+  return (
+
+    <div className={`app${menu ? ' menu-open' : ''}`}>
+
+      {/* SIDEBAR */}
+
+      <div className="scrim" onClick={() => setMenu(false)} />
+
+      <aside>
+
+        <div className="logo">
+
+          <img
+
+            src="/aurov-logo.png"
+
+            alt="Aurov Projects"
+
+          />
+
+        </div>
+
+        {sa && (
+
+          <div className="sbrand">
+
+            <b>AUROV HRMS</b>
+
+            <span>
+
+              <Crown size={13} />
+
+              Super Admin
+
+            </span>
+
+          </div>
+
+        )}
+
+        {NAV
+
+          .filter(item => !item[3] || sa)
+
+          .map(([to, label, Icon]) => (
+
+            <NavLink
+
+              key={to}
+
+              to={to}
+
+              end={to === '/'}
+
+            >
+
+              <Icon size={18} />
+
+              {label}
+
+            </NavLink>
+
+          ))}
+
+      </aside>
+
+      {/* MAIN CONTENT */}
+
+      <main>
+
+        {/* HEADER */}
+
+        <header>
+
+          <button type="button" className="menu-btn" aria-label="Open menu" aria-expanded={menu} onClick={() => setMenu(m => !m)}>
+            <span /><span /><span />
+          </button>
+
+          <b className="ttl">
+
+            {sa ? (
+
+              <>
+
+                <Crown size={20} />
+
+                Super Admin Dashboard
+
+              </>
+
+            ) : (
+
+              'AUROV HRMS Admin'
+
+            )}
+
+          </b>
+
+          {/* EMPLOYEE SEARCH */}
+
+          <form
+
+            className="search"
+
+            onSubmit={event => {
+
+              event.preventDefault();
+
+              nav(
+
+                '/employees?q=' +
+
+                encodeURIComponent(q)
+
+              );
+
+            }}
+
+          >
+
+            <Search size={16} />
+
+            <input
+
+              placeholder="Search employees…"
+
+              value={q}
+
+              onChange={event =>
+                setQ(event.target.value)
+              }
+
+            />
+
+          </form>
+
+          {/* HEADER RIGHT SECTION */}
+
+          <div className="hr">
+
+            {/* DATE */}
+
+            <span className="dt">
+
+              <CalendarDays size={16} />
+
+              {new Date().toLocaleDateString(
+
+                'en-IN',
+
+                {
+
+                  timeZone: 'Asia/Kolkata',
+
+                  weekday: 'short',
+
+                  day: 'numeric',
+
+                  month: 'short',
+
+                  year: 'numeric',
+
+                }
+
+              )}
+
+            </span>
+
+            {/* =================================
+                REAL NOTIFICATION BELL
+                ADMIN AND SUPER ADMIN
+                ================================= */}
+
+            <NotificationBell
+
+              key={`${user.role}:${user.id}`}
+
+              user={user}
+
+            />
+
+            {/* USER AVATAR */}
+
+            <span className="av">
+
+              {initials}
+
+            </span>
+
+            {/* USER DETAILS */}
+
+            <div className="who">
+
+              <b>{user.name}</b>
+
+              <small>
+
+                {sa
+
+                  ? 'AUROV HRMS'
+
+                  : 'HR Operations'}
+
+              </small>
+
+            </div>
+
+            {/* LOGOUT BUTTON */}
+
+            <button
+
+              className="btn ghost"
+
+              onClick={out}
+
+            >
+
+              Log out
+
+            </button>
+
+          </div>
+
+        </header>
+
+        {/* PAGE CONTENT */}
+
+        <section>
+
+          <P2.Banner path={loc.pathname} />
+
+          <Routes>
+
+            {/* DASHBOARD */}
+
+            <Route
+
+              path="/"
+
+              element={
+
+                sa
+
+                  ? <D.SuperDash />
+
+                  : <D.AdminDash />
+
+              }
+
+            />
+
+            {/* EMPLOYEES */}
+
+            <Route
+
+              path="/employees"
+
+              element={
+
+                <P.Employees key={loc.search} />
+
+              }
+
+            />
+
+            {/* CALENDAR */}
+
+            <Route
+
+              path="/calendar"
+
+              element={<CalendarPage />}
+
+            />
+
+            {/* TASKS */}
+
+            <Route
+
+              path="/tasks"
+
+              element={<TaskCenter user={user} />}
+
+            />
+
+            {/* ATTENDANCE */}
+
+            <Route
+
+              path="/attendance"
+
+              element={<P.Attendance />}
+
+            />
+
+            {/* LEAVES */}
+
+            <Route
+
+              path="/leaves"
+
+              element={<P.Leaves />}
+
+            />
+
+            {/* WORK UPDATES */}
+
+            <Route
+
+              path="/updates"
+
+              element={<P.Updates />}
+
+            />
+
+            {/* MEETINGS */}
+
+            <Route
+
+              path="/meetings"
+
+              element={<P2.Meetings />}
+
+            />
+
+            {/* ANNOUNCEMENTS */}
+
+            <Route
+
+              path="/announcements"
+
+              element={<P2.Announcements />}
+
+            />
+
+            {/* DEPARTMENTS */}
+
+            <Route
+
+              path="/departments"
+
+              element={<P2.Departments />}
+
+            />
+
+            {/* PAYROLLS */}
+
+            <Route
+
+              path="/payrolls"
+
+              element={<P2.Payrolls />}
+
+            />
+
+            {/* SETTINGS */}
+
+            <Route
+
+              path="/settings"
+
+              element={<P.Settings />}
+
+            />
+
+            {/* SUPER ADMIN ONLY */}
+
+            {sa && (
+
+              <Route
+
+                path="/admins"
+
+                element={<P.Admins />}
+
+              />
+
+            )}
+
+            {/* INVALID ROUTE */}
+
+            <Route
+
+              path="*"
+
+              element={<Navigate to="/" />}
+
+            />
+
+          </Routes>
+
+        </section>
+
+      </main>
+
+    </div>
+
+  );
+}

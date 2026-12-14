@@ -1,0 +1,91 @@
+package com.hrmsapp.hrms.controller;
+
+import com.hrmsapp.hrms.service.AttendanceService;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+public class AttendanceController {
+
+    public record Face(String photo, List<Double> descriptor) {}
+
+    public record Punch(String type, Double latitude, Double longitude, Double accuracy,
+                        String photo, List<Double> descriptor) {}
+
+    public record Office(Double latitude, Double longitude, Integer radiusMeters) {}
+
+    private final AttendanceService service;
+
+    public AttendanceController(AttendanceService service) {
+        this.service = service;
+    }
+
+    // employees (identity always comes from the login token)
+    @GetMapping("/api/employee/attendance")
+    public Object status(Authentication auth) {
+        return service.status(id(auth));
+    }
+
+    @PostMapping("/api/employee/attendance/face")
+    public Object enroll(@RequestBody Face body, Authentication auth) {
+        return service.enrollFace(id(auth), body.photo(), body.descriptor());
+    }
+
+    @PostMapping("/api/employee/attendance/punch")
+    public Object punch(@RequestBody Punch p, Authentication auth) {
+        return service.punch(id(auth), p.type(), p.latitude(), p.longitude(), p.accuracy(),
+                p.photo(), p.descriptor());
+    }
+
+    // Admin and Super Admin
+    @GetMapping("/api/attendance")
+    public Object day(@RequestParam(required = false) String date) {
+        return service.day(date == null || date.isBlank() ? null : LocalDate.parse(date));
+    }
+
+    @GetMapping("/api/attendance/{id}/photos")
+    public Object photos(@PathVariable Long id) {
+        return service.photos(id);
+    }
+
+    @GetMapping("/api/attendance/faces")
+    public Object faces() {
+        return service.registeredFaces();
+    }
+
+    @DeleteMapping("/api/attendance/faces/{employeeId}")
+    public Object reset(@PathVariable Long employeeId) {
+        service.resetFace(employeeId);
+        return Map.of("success", true);
+    }
+
+    @GetMapping("/api/attendance/office")
+    public Object office() {
+        return service.office();
+    }
+
+    @PutMapping("/api/attendance/office")
+    public Object saveOffice(@RequestBody Office o) {
+        return service.saveOffice(o.latitude(), o.longitude(), o.radiusMeters());
+    }
+
+    private Long id(Authentication auth) {
+        return service.actorId(auth.getName());
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<?> invalid(IllegalArgumentException e) {
+        return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<?> duplicate(DataIntegrityViolationException e) {
+        return ResponseEntity.status(409).body(Map.of("success", false, "error", "Already saved. Refresh the page."));
+    }
+}
