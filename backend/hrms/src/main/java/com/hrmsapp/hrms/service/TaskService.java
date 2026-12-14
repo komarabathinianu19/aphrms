@@ -5,6 +5,8 @@ import com.hrmsapp.hrms.dto.TaskRequest;
 import com.hrmsapp.hrms.dto.TaskStatusRequest;
 import com.hrmsapp.hrms.dto.TaskUpdateRequest;
 import com.hrmsapp.hrms.entity.TaskUpdate;
+import com.hrmsapp.hrms.entity.TaskUpdateFile;
+import com.hrmsapp.hrms.repository.TaskUpdateFileRepository;
 import com.hrmsapp.hrms.repository.TaskUpdateRepository;
 
 import com.hrmsapp.hrms.entity.UrgentTask;
@@ -49,6 +51,8 @@ public class TaskService {
 
     private final NotificationService notificationService;
 
+    private final TaskUpdateFileRepository updateFileRepository;
+
     private static final ZoneId INDIA_ZONE =
             ZoneId.of("Asia/Kolkata");
 
@@ -67,8 +71,10 @@ public class TaskService {
             UserRepository userRepository,
             EmployeeRepository employeeRepository,
             TaskUpdateRepository updateRepository,
-            NotificationService notificationService
+            NotificationService notificationService,
+            TaskUpdateFileRepository updateFileRepository
     ) {
+        this.updateFileRepository = updateFileRepository;
         this.updateRepository = updateRepository;
         this.notificationService = notificationService;
 
@@ -238,6 +244,15 @@ public class TaskService {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
                         "Invalid PDF document."
+                );
+            }
+
+            try {
+                EvidenceRules.check(file.getOriginalFilename(), bytes);
+            } catch (IllegalArgumentException ex) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "PDF contains active content (scripts or launch actions) and is not allowed."
                 );
             }
 
@@ -510,16 +525,23 @@ public class TaskService {
      *  - Employee        : nobody
      * Nobody can assign a task to themselves.
      */
+    private TaskPolicy.Person person(Actor a) {
+        return new TaskPolicy.Person(T_EMPLOYEE.equals(a.type()), a.id(), a.rank(), a.deptId());
+    }
+
+    private TaskPolicy.Person assigneeOf(UrgentTask t) {
+        if (T_USER.equals(t.assignedToType)) {
+            User u = userRepository.findById(t.assignedTo).orElse(null);
+            int rank = u != null && "SUPERADMIN".equalsIgnoreCase(String.valueOf(u.getRole()).trim()) ? 5 : 4;
+            return new TaskPolicy.Person(false, t.assignedTo, rank, null);
+        }
+        Employee e = employeeRepository.findById(t.assignedTo).orElse(null);
+        return new TaskPolicy.Person(true, t.assignedTo,
+                e == null ? 1 : TaskPolicy.rankOf(e.getRole()), e == null ? null : e.getDeptId());
+    }
+
     private boolean mayAssign(Actor from, Actor to) {
-        if (from.type().equals(to.type()) && from.id().equals(to.id())) return false;
-        return switch (from.rank()) {
-            case 5 -> true;
-            case 4 -> to.rank() < 5;
-            case 3 -> T_EMPLOYEE.equals(to.type()) && to.rank() <= 3;
-            case 2 -> T_EMPLOYEE.equals(to.type()) && to.rank() == 1
-                    && from.deptId() != null && from.deptId().equals(to.deptId());
-            default -> false;
-        };
+        return TaskPolicy.mayAssign(person(from), person(to));
     }
 
     private Actor resolveTarget(Long id, String type) {
@@ -560,16 +582,21 @@ public class TaskService {
     }
 
     private boolean canView(Actor a, UrgentTask t) {
-        if (isAssigner(a, t) || isAssignee(a, t)) return true;
-        if (a.rank() >= 4) return true;                           // Admin / Super Admin oversight
-        if (a.rank() == 3 || a.rank() == 2) {                     // Dept Head / Team Leader: own department's tasks (view only)
-            Set<Long> ids = employeeIdsInDepartment(a.deptId());
-            boolean toDept = T_EMPLOYEE.equals(t.assignedToType == null ? T_EMPLOYEE : t.assignedToType)
-                    && ids.contains(t.assignedTo);
-            boolean byDept = T_EMPLOYEE.equals(t.assignedByType) && ids.contains(t.assignedById);
-            return toDept || byDept;
-        }
-        return false;
+        return a.rank() >= 4 || isAssigner(a, t) || isAssignee(a, t)
+                || TaskPolicy.oversees(person(a), assigneeOf(t));
+    }
+
+    private boolean seesDetail(Actor a, UrgentTask t) {
+        return TaskPolicy.seesDetail(person(a), assigneeOf(t));
+    }
+
+    /** Response for one viewer: monitoring-only viewers never receive completion notes. */
+    private Map<String, Object> view(Actor a, UrgentTask t) {
+        Map<String, Object> data = toResponse(t);
+        boolean detail = seesDetail(a, t);
+        data.put("detailVisible", detail);
+        if (!detail) data.remove("completionNote");
+        return data;
     }
 
     private UrgentTask requireViewableTask(String principal, Long taskId) {
@@ -665,7 +692,7 @@ public class TaskService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     switch (me.rank()) {
                         case 4 -> "Admins can assign tasks to anyone except the Super Admin.";
-                        case 3 -> "Department Heads can assign tasks to Department Heads, Team Leaders and Employees only.";
+                        case 3 -> "Department Heads can assign tasks only to Team Leaders and Employees of their own department.";
                         case 2 -> "Team Leaders can assign tasks only to Employees of their own department.";
                         default -> "You are not allowed to assign a task to this person.";
                     });
@@ -674,6 +701,16 @@ public class TaskService {
         if (files != null && files.size() > MAX_FILES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Maximum 5 PDF attachments are allowed.");
+        }
+
+        boolean duplicate = taskRepository.findAssignedBy(me.id(), me.type()).stream().anyMatch(t ->
+                target.id().equals(t.assignedTo) && target.type().equals(t.assignedToType)
+                && !"COMPLETED".equals(t.status)
+                && request.title().trim().equalsIgnoreCase(t.title)
+                && request.description().trim().equals(t.description)
+                && request.dueDate().equals(t.dueDate));
+        if (duplicate) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This task is already assigned and still open.");
         }
 
         UrgentTask task = new UrgentTask();
@@ -706,7 +743,7 @@ public class TaskService {
                         + " priority task: \"" + shortTitle + "\" (due " + saved.dueDate + ")",
                 "TASK", saved.id);
 
-        return toResponse(saved);
+        return view(me, saved);
     }
 
     // ==========================================
@@ -718,7 +755,7 @@ public class TaskService {
     public List<Map<String, Object>> getTasks(String principal) {
         Actor me = requireActor(principal);
         return taskRepository.findAssignedBy(me.id(), me.type())
-                .stream().map(this::toResponse).toList();
+                .stream().map(t -> view(me, t)).toList();
     }
 
     /** Tasks assigned to me. */
@@ -726,7 +763,7 @@ public class TaskService {
     public List<Map<String, Object>> getMyTasks(String principal) {
         Actor me = requireActor(principal);
         return taskRepository.findAssignedTo(me.id(), me.type())
-                .stream().map(this::toResponse).toList();
+                .stream().map(t -> view(me, t)).toList();
     }
 
     /** Oversight: Admin / Super Admin see everything, Department Head sees own department. */
@@ -735,13 +772,13 @@ public class TaskService {
         Actor me = requireActor(principal);
         if (me.rank() >= 4) {
             return taskRepository.findAllByOrderByCreatedAtDesc()
-                    .stream().map(this::toResponse).toList();
+                    .stream().map(t -> view(me, t)).toList();
         }
         if (me.rank() >= 2) {
             Set<Long> ids = employeeIdsInDepartment(me.deptId());
             if (ids.isEmpty()) return List.of();
             return taskRepository.findInvolvingEmployees(ids)
-                    .stream().map(this::toResponse).toList();
+                    .stream().filter(t -> canView(me, t)).map(t -> view(me, t)).toList();
         }
         throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                 "Employees cannot view team tasks.");
@@ -750,15 +787,19 @@ public class TaskService {
     @Transactional(readOnly = true)
     public Map<String, Object> getTask(String principal, Long taskId) {
         UrgentTask task = requireViewableTask(principal, taskId);
-        Map<String, Object> data = toResponse(task);
-        data.put("updates", updatesOf(task.id));
+        Actor me = requireActor(principal);
+        Map<String, Object> data = view(me, task);
+        data.put("updates", seesDetail(me, task) ? updatesOf(task.id) : List.of());
         return data;
     }
 
     /** Full progress log of a task - same for everyone who is allowed to see the task. */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getUpdates(String principal, Long taskId) {
-        requireViewableTask(principal, taskId);
+        UrgentTask task = requireViewableTask(principal, taskId);
+        if (!seesDetail(requireActor(principal), task)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Progress details are not available to you.");
+        }
         return updatesOf(taskId);
     }
 
@@ -774,9 +815,30 @@ public class TaskService {
                     d.put("message", u.message);
                     d.put("statusAfter", u.statusAfter);
                     d.put("createdAt", u.createdAt);
+                    d.put("links", parseLinks(u.sheetLinks));
+                    d.put("files", updateFileRepository.info(u.id));
                     return d;
                 })
                 .toList();
+    }
+
+    private static List<Map<String, String>> parseLinks(String stored) {
+        if (stored == null || stored.isBlank()) return List.of();
+        return stored.lines().map(l -> l.split("\t", 2)).filter(p -> p.length == 2)
+                .map(p -> Map.of("title", p[0], "url", p[1])).toList();
+    }
+
+    /** Evidence of a progress update: only people who may read the progress text may download it. */
+    @Transactional(readOnly = true)
+    public TaskUpdateFile downloadUpdateFile(String principal, Long taskId, Long updateId, Long fileId) {
+        UrgentTask task = requireViewableTask(principal, taskId);
+        if (!seesDetail(requireActor(principal), task)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File not found.");
+        }
+        updateRepository.findById(updateId).filter(u -> taskId.equals(u.taskId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "File not found."));
+        return updateFileRepository.findById(fileId).filter(f -> updateId.equals(f.updateId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "File not found."));
     }
 
     private Map<String, Object> summarize(List<UrgentTask> tasks) {
@@ -828,7 +890,21 @@ public class TaskService {
         if (request == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Update details are required.");
         }
-        return applyUpdate(principal, taskId, request.status(), request.message(), false);
+        return applyUpdate(principal, taskId, request.status(), request.message(), false, request.links(), null);
+    }
+
+    /** Progress update with optional evidence files and Google Sheets links (one transaction). */
+    @Transactional
+    public Map<String, Object> addUpdate(
+            String principal,
+            Long taskId,
+            TaskUpdateRequest request,
+            List<MultipartFile> files
+    ) {
+        if (request == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Update details are required.");
+        }
+        return applyUpdate(principal, taskId, request.status(), request.message(), false, request.links(), files);
     }
 
     /** Status-only change (kept for the existing endpoint). */
@@ -841,7 +917,7 @@ public class TaskService {
         if (request == null || request.status() == null || request.status().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status is required.");
         }
-        return applyUpdate(principal, taskId, request.status(), request.completionNote(), true);
+        return applyUpdate(principal, taskId, request.status(), request.completionNote(), true, null, null);
     }
 
     private Map<String, Object> applyUpdate(
@@ -849,7 +925,9 @@ public class TaskService {
             Long taskId,
             String requestedStatus,
             String rawMessage,
-            boolean statusRequired
+            boolean statusRequired,
+            List<TaskUpdateRequest.Link> links,
+            List<MultipartFile> uploads
     ) {
         Actor me = requireActor(principal);
         UrgentTask task = taskRepository.findById(taskId)
@@ -862,6 +940,16 @@ public class TaskService {
         if ("COMPLETED".equals(task.status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This task is already completed.");
         }
+
+        String storedLinks;
+        try {
+            storedLinks = EvidenceRules.sheetLines(links == null ? List.of()
+                    : links.stream().map(l -> l == null ? new String[] {null, null}
+                            : new String[] {l.title(), l.url()}).toList());
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+        List<TaskUpdateFile> evidence = checkEvidence(uploads);
 
         String message = rawMessage == null ? "" : rawMessage.trim();
         if (message.length() > 2000) {
@@ -889,6 +977,10 @@ public class TaskService {
         if (next.equals("IN_PROGRESS") && !"PENDING".equals(task.status)
                 && statusRequired) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only a pending task can be started.");
+        }
+
+        if (next.equals("COMPLETED") && "PENDING".equals(task.status)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Start the task before completing it.");
         }
 
         LocalDateTime now = LocalDateTime.now(INDIA_ZONE);
@@ -920,13 +1012,44 @@ public class TaskService {
         entry.authorRole = me.roleLabel();
         entry.message = logText;
         entry.statusAfter = saved.status;
-        updateRepository.save(entry);
+        entry.sheetLinks = storedLinks;
+        updateRepository.saveAndFlush(entry);
+        for (TaskUpdateFile f : evidence) {
+            f.updateId = entry.id;
+            updateFileRepository.save(f);
+        }
 
         notifyAssigner(me, saved, completed, started, logText);
 
-        Map<String, Object> data = toResponse(saved);
+        Map<String, Object> data = view(me, saved);
         data.put("updates", updatesOf(saved.id));
         return data;
+    }
+
+    private List<TaskUpdateFile> checkEvidence(List<MultipartFile> uploads) {
+        if (uploads == null || uploads.isEmpty()) return List.of();
+        if (uploads.size() > MAX_FILES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Maximum " + MAX_FILES + " files.");
+        }
+        long total = 0;
+        List<TaskUpdateFile> out = new java.util.ArrayList<>();
+        for (MultipartFile m : uploads) {
+            total += m.getSize();
+            if (m.isEmpty() || m.getSize() > MAX_FILE_SIZE || total > MAX_FILES * MAX_FILE_SIZE) {
+                throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Evidence file is empty or too large.");
+            }
+            try {
+                TaskUpdateFile f = new TaskUpdateFile();
+                f.fileName = EvidenceRules.fileName(m.getOriginalFilename());
+                f.fileData = m.getBytes();
+                f.contentType = EvidenceRules.check(f.fileName, f.fileData);
+                f.fileSize = f.fileData.length;
+                out.add(f);
+            } catch (IOException | IllegalArgumentException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+            }
+        }
+        return out;
     }
 
     /**
@@ -947,25 +1070,27 @@ public class TaskService {
         Set<String> sent = new java.util.HashSet<>();
         sent.add(me.type() + ":" + me.id());   // never notify the author
 
-        // 1) Department Head(s) of the worker's department
-        if (me.deptId() != null) {
-            for (Employee e : employeeRepository.findAll()) {
-                if (!e.isActive() || !"APPROVED".equalsIgnoreCase(e.getRegStatus())) continue;
-                if (employeeRank(e.getRole()) != 3) continue;
-                if (!me.deptId().equals(e.getDeptId())) continue;
-                if (sent.add(T_EMPLOYEE + ":" + e.getId())) {
-                    notificationService.notifyRecipient(
-                            T_EMPLOYEE, e.getId(), me.id(), title, body, "TASK", task.id);
-                }
+        TaskPolicy.Person worker = person(me);
+
+        // 1) HOD and Team Leader(s) above the worker in the same department
+        for (Employee e : employeeRepository.findAll()) {
+            if (!e.isActive() || !"APPROVED".equalsIgnoreCase(e.getRegStatus())) continue;
+            if (!TaskPolicy.oversees(person(actorOf(e)), worker)) continue;
+            if (sent.add(T_EMPLOYEE + ":" + e.getId())) {
+                notificationService.notifyRecipient(
+                        T_EMPLOYEE, e.getId(), me.id(), title, body, "TASK", task.id);
             }
         }
 
-        // 2) Whoever assigned the task (any level)
+        // 2) The original assigner: full text only if allowed, otherwise a completion summary
         String assignerType = task.assignedByType == null ? T_USER : task.assignedByType;
-        if (sent.add(assignerType + ":" + task.assignedById)) {
-            notificationService.notifyRecipient(
-                    assignerType, task.assignedById, me.id(), title, body, "TASK", task.id);
-        }
+        if (!sent.add(assignerType + ":" + task.assignedById)) return;
+        boolean full = !worker.employee();
+        if (!full && !completed) return;
+        String safe = me.name() + " completed \"" + taskTitle + "\". Status: COMPLETED, at "
+                + task.completedAt.truncatedTo(java.time.temporal.ChronoUnit.MINUTES) + " IST";
+        notificationService.notifyRecipient(
+                assignerType, task.assignedById, me.id(), title, full ? body : safe, "TASK", task.id);
     }
 
     // ==========================================

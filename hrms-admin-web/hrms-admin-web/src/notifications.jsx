@@ -29,6 +29,7 @@ import { notificationApi } from './api/notificationApi';
 // ==========================================
 
 const TYPES = {
+  MEETING_REQUEST: {icon:Video,path:'/meetings',color:'#0875c1'},
 
   MEETING: {
     icon: Video,
@@ -372,6 +373,30 @@ else if (type === 'EARLY_CHECKOUT') {
 }
 
 // TASK NOTIFICATION - OPEN THAT TASK
+
+else if (type === 'MEETING_REQUEST' && item.referenceId) {
+  route = `/meetings?request=${item.referenceId}`;
+}
+else if (type === 'MEETING' && item.referenceId) {
+  route = `/meetings?id=${item.referenceId}`;
+}
+else if (type === 'ANNOUNCEMENT' && item.referenceId) {
+  route = `/announcements?id=${item.referenceId}`;
+}
+else if (type === 'CALENDAR' && item.referenceId) {
+  route = `/calendar?id=${item.referenceId}`;
+}
+else if (type === 'REPORT_RECEIVED' && item.referenceId) {
+
+  route = `/reports?id=${item.referenceId}`;
+
+}
+
+else if (type === 'WORK_UPDATE' && item.referenceId) {
+
+  route = `/updates?id=${item.referenceId}`;
+
+}
 
 else if (type === 'TASK' && item.referenceId) {
 

@@ -6,7 +6,13 @@ public record TaskUpdateRequest(
         String message,
 
         // optional: IN_PROGRESS or COMPLETED. If omitted a PENDING task becomes IN_PROGRESS.
-        String status
+        String status,
+
+        // optional Google Sheets links (title + https://docs.google.com/spreadsheets/d/... url)
+        java.util.List<Link> links
 
 ) {
+    public record Link(String title, String url) {}
+
+    public TaskUpdateRequest(String message, String status) { this(message, status, null); }
 }

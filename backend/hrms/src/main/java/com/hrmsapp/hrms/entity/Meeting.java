@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +46,36 @@ public class Meeting {
 
     private Instant completedAt;
 
+    // Nullable additions preserve historical rows from the previous meeting module.
+    public String organizerType;
+    public String organizerRole;
+    public Long organizerDepartment;
+    public String lifecycle;
+    public String meetingType;
+    public String mode;
+    public String location;
+    public String platform;
+    @Column(length=2000) public String joinLink;
+    @Column(length=3000) public String agenda;
+    public String priority;
+    public Boolean confidential;
+    public Boolean rsvpRequired;
+    public LocalDateTime rsvpDeadline;
+    public Integer reminderMinutes;
+    public Integer revision;
+    @Column(unique=true,length=100) public String requestKey;
+    @Column(length=100) public String seriesKey;
+    public Integer occurrenceNumber;
+    public Instant startedAt;
+    public Instant cancelledAt;
+    public String cancelledBy;
+    @Column(length=1000) public String cancellationReason;
+    // MySQL VARCHAR(10000) consumes up to 40 KB of the row's declared size
+    // under utf8mb4. Two such columns can exceed MySQL's 65,535-byte row limit.
+    // Keep the service's 10,000-character validation, but store minutes as LOBs.
+    @Lob @Column(columnDefinition="LONGTEXT") public String minutesDraft;
+    @Lob @Column(columnDefinition="LONGTEXT") public String minutesPublished;
+    public Instant minutesPublishedAt;
     @Version
     private Long version;
 

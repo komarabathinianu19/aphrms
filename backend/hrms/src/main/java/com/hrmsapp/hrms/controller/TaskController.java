@@ -240,7 +240,36 @@ public class TaskController {
     // GET returns the progress log everyone who can see the task shares
     // ==========================================
 
-    @PostMapping("/{taskId}/updates")
+    @PostMapping(value = "/{taskId}/updates", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> addUpdateWithEvidence(
+            @PathVariable Long taskId,
+            @RequestPart("update") TaskUpdateRequest request,
+            @RequestPart(value = "files", required = false) List<MultipartFile> files,
+            Authentication authentication
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(
+                taskService.addUpdate(getEmail(authentication), taskId, request, files));
+    }
+
+    @GetMapping("/{taskId}/updates/{updateId}/files/{fileId}")
+    public ResponseEntity<byte[]> downloadUpdateFile(
+            @PathVariable Long taskId,
+            @PathVariable Long updateId,
+            @PathVariable Long fileId,
+            Authentication authentication
+    ) {
+        var f = taskService.downloadUpdateFile(getEmail(authentication), taskId, updateId, fileId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(f.contentType))
+                .contentLength(f.fileData.length)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(f.fileName, StandardCharsets.UTF_8).build().toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(f.fileData);
+    }
+
+    @PostMapping(value = "/{taskId}/updates", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> addUpdate(
             @PathVariable Long taskId,
             @RequestBody TaskUpdateRequest request,
@@ -390,6 +419,15 @@ public class TaskController {
     // RETURN THE REAL ERROR MESSAGE TO THE SCREEN
     // (server.error.include-message=never hides it otherwise)
     // ==========================================
+
+    /** Two people completing / updating the same task at once: the loser gets a clear 409, not a 500. */
+    @ExceptionHandler({org.springframework.orm.ObjectOptimisticLockingFailureException.class,
+            org.springframework.dao.DataIntegrityViolationException.class})
+    public ResponseEntity<?> handleConflict(Exception exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                "success", false,
+                "error", "This task was changed by another request. Refresh and try again."));
+    }
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<?> handleStatusError(ResponseStatusException exception) {

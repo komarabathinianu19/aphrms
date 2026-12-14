@@ -1,41 +1,13 @@
-
 package com.hrmsapp.hrms.repository;
-
 import com.hrmsapp.hrms.entity.Announcement;
-import org.springframework.data.jpa.repository.JpaRepository;
-
-
-import java.util.List;
-import java.util.Optional;
-
-
-public interface AnnouncementRepository
-        extends JpaRepository<Announcement, Long> {
-
-    // Get all active announcements
-    // Latest announcements appear first
-
-    List<Announcement>
-    findByActiveTrueOrderByCreatedAtDescIdDesc();
-
-    // Get all announcements including inactive
-
-    List<Announcement>
-    findAllByOrderByCreatedAtDescIdDesc();
-
-    // Get a specific active announcement
-
-    Optional<Announcement>
-    findByIdAndActiveTrue(Long id);
-
-    // Get announcements created by a specific Admin
-
-    List<Announcement>
-    findByCreatedByIdAndActiveTrueOrderByCreatedAtDesc(
-            Long createdById
-    );
-
-    // Count active announcements
-
-    long countByActiveTrue();
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.*;
+import org.springframework.data.repository.query.Param;
+import java.time.LocalDateTime;
+import java.util.*;
+public interface AnnouncementRepository extends JpaRepository<Announcement,Long> {
+ List<Announcement> findAllByOrderByCreatedAtDescIdDesc();
+ Optional<Announcement> findByRequestKey(String requestKey);
+ @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("select a from Announcement a where a.id=:id") Optional<Announcement> lock(@Param("id") Long id);
+ @Query("select a.id from Announcement a where (a.status='SCHEDULED' and a.scheduledAt<=:now) or (a.status='PUBLISHED' and (a.expiresAt<=:now or a.futureEligible=true))") List<Long> due(@Param("now") LocalDateTime now);
 }

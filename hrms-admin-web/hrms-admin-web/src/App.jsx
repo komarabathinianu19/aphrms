@@ -1,3 +1,4 @@
+import MeetingsPage from './meetings';
 
 
 
@@ -38,10 +39,13 @@ import * as D from './dashboards';
 import * as P2 from './pages2';
 
 import { CalendarPage } from './calendar';
+import { AnnouncementPage, AnnouncementWidget } from './announcements';
 
 import Login from './login';
 import EmployeeApp from './employee';
 import TaskCenter from './tasks';
+import WorkLogs from './workLogs';
+import Reports from './reports';
 
 // NEW NOTIFICATION COMPONENT
 
@@ -64,6 +68,7 @@ const NAV = [
   ['/leaves', 'Leaves', Leaf],
 
   ['/updates', 'Work updates', Layers],
+  ['/reports', 'Reports', Layers],
 
   ['/calendar', 'Calendar', CalendarRange],
 
@@ -397,7 +402,7 @@ export default function App() {
 
         <section>
 
-          <P2.Banner path={loc.pathname} />
+          {!['/announcements','/meetings'].includes(loc.pathname)&&<P2.Banner path={loc.pathname} />}
 
           <Routes>
 
@@ -409,11 +414,7 @@ export default function App() {
 
               element={
 
-                sa
-
-                  ? <D.SuperDash />
-
-                  : <D.AdminDash />
+                <> {sa ? <D.SuperDash /> : <D.AdminDash />} <AnnouncementWidget /> </>
 
               }
 
@@ -479,7 +480,12 @@ export default function App() {
 
               path="/updates"
 
-              element={<P.Updates />}
+              element={<WorkLogs user={user} />}
+            />
+
+            <Route
+              path="/reports"
+              element={<Reports user={user} />}
 
             />
 
@@ -489,7 +495,7 @@ export default function App() {
 
               path="/meetings"
 
-              element={<P2.Meetings />}
+              element={<MeetingsPage />}
 
             />
 
@@ -499,7 +505,7 @@ export default function App() {
 
               path="/announcements"
 
-              element={<P2.Announcements />}
+              element={<AnnouncementPage user={user} />}
 
             />
 

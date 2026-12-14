@@ -6,7 +6,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 
 @Entity
-@Table(name = "hrms_announcements")
+@Table(name = "hrms_announcements", indexes={@Index(name="ix_ann_schedule",columnList="status,scheduled_at"),@Index(name="ix_ann_expiry",columnList="status,expires_at")})
 public class Announcement {
 
     @Id
@@ -42,6 +42,30 @@ public class Announcement {
 
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    // Nullable additions preserve existing records; old rows require explicit review/publication.
+    @Column(length=20) public String status;
+    @Column(length=40) public String category;
+    @Column(columnDefinition="TEXT") public String departmentIds;
+    @Column(columnDefinition="TEXT") public String audienceRoles;
+    @Column(columnDefinition="TEXT") public String individualKeys;
+    @Column(name="scheduled_at") public LocalDateTime scheduledAt;
+    public LocalDateTime publishedAt;
+    @Column(name="expires_at") public LocalDateTime expiresAt;
+    public LocalDateTime acknowledgementDeadline;
+    public Boolean pinned;
+    public Boolean acknowledgementRequired;
+    public Boolean futureEligible;
+    public Integer contentRevision;
+    public Long publishedById;
+    public String publishedBy;
+    public String publishedByRole;
+    public Long modifiedById;
+    public String modifiedBy;
+    public LocalDateTime cancelledAt;
+    public Long cancelledById;
+    @Column(length=500) public String cancellationReason;
+    @Column(unique=true,length=80) public String requestKey;
 
     @Version
     private Long version;
@@ -159,6 +183,8 @@ public class Announcement {
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
     }
+
+    public void touch() { updatedAt = LocalDateTime.now(ZoneId.of("Asia/Kolkata")); }
 
     public Long getVersion() {
         return version;

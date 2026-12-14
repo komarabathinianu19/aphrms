@@ -29,6 +29,7 @@ public class NotificationService {
     private final UserRepository userRepository;
 
     private final EmployeeRepository employeeRepository;
+    private final com.hrmsapp.hrms.repository.UrgentTaskRepository taskRepository;
 
     // SUPPORTED NOTIFICATION TYPES AND ROUTES
 
@@ -36,6 +37,7 @@ public class NotificationService {
         Map.of(
 
             "MEETING", "/meetings",
+            "MEETING_REQUEST", "/meetings",
 
             "LEAVE", "/leaves",
 
@@ -49,7 +51,8 @@ public class NotificationService {
 
             "EMPLOYEE", "/employees",
 
-            "WORK_UPDATE", "/updates"
+            "WORK_UPDATE", "/updates",
+            "REPORT_RECEIVED", "/reports"
         );
 
     public NotificationService(
@@ -57,8 +60,10 @@ public class NotificationService {
         NotificationRepository notificationRepository,
 
         UserRepository userRepository,
-        EmployeeRepository employeeRepository
+        EmployeeRepository employeeRepository,
+        com.hrmsapp.hrms.repository.UrgentTaskRepository taskRepository
     ) {
+        this.taskRepository = taskRepository;
         this.employeeRepository = employeeRepository;
 
         this.notificationRepository =
@@ -237,7 +242,7 @@ public class NotificationService {
      * so it can never break the action that triggered it.
      */
     @Transactional
-    public void notifyRecipient(
+    public boolean notifyRecipient(
         String recipientType,
         Long recipientId,
         Long senderId,
@@ -246,20 +251,20 @@ public class NotificationService {
         String type,
         Long referenceId
     ) {
-        if (recipientId == null) return;
+        if (recipientId == null) return false;
         String rt = "EMPLOYEE".equalsIgnoreCase(recipientType) ? "EMPLOYEE" : "USER";
         boolean exists = "EMPLOYEE".equals(rt)
             ? employeeRepository.findById(recipientId).filter(Employee::isActive).isPresent()
             : userRepository.findById(recipientId).filter(User::isActive).isPresent();
-        if (!exists) return;
+        if (!exists) return false;
 
         String normalizedType = type == null ? "" : type.trim().toUpperCase(Locale.ROOT);
         String path = ROUTES.get(normalizedType);
-        if (path == null) return;
+        if (path == null) return false;
 
         String t = title == null ? "" : title.trim();
         String m = message == null ? "" : message.trim();
-        if (t.isEmpty() || m.isEmpty()) return;
+        if (t.isEmpty() || m.isEmpty()) return false;
         if (t.length() > 200) t = t.substring(0, 197) + "...";
         if (m.length() > 3000) m = m.substring(0, 2997) + "...";
 
@@ -274,6 +279,7 @@ public class NotificationService {
         n.setRedirectPath(path);
         n.setRead(false);
         notificationRepository.save(n);
+        return true;
     }
 
     @Transactional
@@ -475,6 +481,27 @@ public class NotificationService {
     // SAFE API RESPONSE
     // ==========================================
 
+    /** Also sanitizes notifications stored before the privacy rules existed. */
+    private String safeMessage(Notification n) {
+        if (!"TASK".equals(n.getType()) || "New task assigned".equals(n.getTitle())) return n.getMessage();
+        var task = n.getReferenceId() == null ? null
+                : taskRepository.findById(n.getReferenceId()).orElse(null);
+        if (task == null) return "Task details are unavailable.";
+        boolean toUser = "USER".equals(task.assignedToType);
+        var assignee = person(!toUser, task.assignedTo);
+        var viewer = person("EMPLOYEE".equals(n.getRecipientType()), n.getRecipientId());
+        if (TaskPolicy.seesDetail(viewer, assignee)) return n.getMessage();
+        return task.employeeName + ": \"" + task.title + "\". Status: " + task.status
+                + (task.completedAt == null ? "" : ", completed at " + task.completedAt);
+    }
+
+    private TaskPolicy.Person person(boolean employee, Long id) {
+        if (!employee) return new TaskPolicy.Person(false, id, 4, null);
+        Employee e = employeeRepository.findById(id).orElse(null);
+        return new TaskPolicy.Person(true, id,
+                e == null ? 1 : TaskPolicy.rankOf(e.getRole()), e == null ? null : e.getDeptId());
+    }
+
     private Map<String, Object> toResponse(
         Notification notification
     ) {
@@ -494,7 +521,7 @@ public class NotificationService {
 
         data.put(
             "message",
-            notification.getMessage()
+            safeMessage(notification)
         );
 
         data.put(

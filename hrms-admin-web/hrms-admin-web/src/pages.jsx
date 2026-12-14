@@ -1727,13 +1727,7 @@ export function Tasks() {
     cols={[['Task', x => x.title], ['Assigned to', x => nm(x.assignedTo)], ['Priority', x => <Badge s={x.priority} />], ['Due', x => x.due], ['Status', x => <Badge s={x.status} />]]}
     fields={[{ k: 'title', label: 'Task title' }, { k: 'assignedTo', label: 'Assign to', options: e.filter(u => u.regStatus === 'APPROVED').map(u => ({ v: u.id, l: u.name })) }, { k: 'priority', label: 'Priority', options: o(['High', 'Medium', 'Low']) }, { k: 'due', label: 'Due date', type: 'date' }, { k: 'status', label: 'Status', options: o(['Pending', 'In Progress', 'Under Review', 'Completed']) }]} />;
 }
-export const Meetings = () => <Crud title="Meeting" btn="Schedule meeting" src={api.meetings} save={api.saveMeeting} init={{ audience: 'All departments' }}
-  cols={[['Meeting', x => x.title], ['Date', x => x.date], ['Time', x => x.time], ['Audience', x => x.audience]]}
-  fields={[{ k: 'title', label: 'Title' }, { k: 'date', label: 'Date', type: 'date' }, { k: 'time', label: 'Time', type: 'time' }, { k: 'audience', label: 'Audience', options: AUD }]} />;
-export const Announcements = () => <Crud title="Announcement" btn="New announcement" src={api.announcements} save={f => api.saveAnnouncement({ ...f, date: f.date || today() })} init={{ audience: 'All departments' }}
-  cols={[['Title', x => <b>{x.title}</b>], ['Message', x => x.body], ['Audience', x => x.audience], ['Posted', x => x.date]]}
-  fields={[{ k: 'title', label: 'Title' }, { k: 'body', label: 'Message' }, { k: 'audience', label: 'Audience', options: AUD }]} />;
-
+export {default as Meetings} from './meetings';
 export const inr = n => '₹' + Number(n).toLocaleString('en-IN');
 export function Payrolls() {
   const [p, load] = useLoad(api.payroll), [e] = useLoad(api.employees);

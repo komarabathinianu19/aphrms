@@ -192,6 +192,10 @@ function DetailsModal({ taskId, me, onClose, onChanged }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [files, setFiles] = useState([]);
+  const [links, setLinks] = useState([]);
+  const pickRef = useRef(null);
+  const SHEET = /^https:\/\/docs\.google\.com\/spreadsheets\/d\//;
 
   const load = useCallback(async () => {
     try {
@@ -210,12 +214,18 @@ function DetailsModal({ taskId, me, onClose, onChanged }) {
   const post = async status => {
     if (busy) return;
     if (!status && !message.trim()) { setError('Write an update message.'); return; }
+    if (links.some(l => !l.title.trim() || !SHEET.test(l.url.trim()))) {
+      setError('Each link needs a title and a https://docs.google.com/spreadsheets/d/ address.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      const saved = await taskApi.addTaskUpdate(task.id, message.trim(), status);
+      const saved = await taskApi.addTaskUpdate(task.id, message.trim(), status, { files, links });
       setTask(saved);
       setMessage('');
+      setFiles([]);
+      setLinks([]);
       onChanged(saved);
     } catch (e) {
       setError(e.message);
@@ -281,7 +291,9 @@ function DetailsModal({ taskId, me, onClose, onChanged }) {
             </div>
 
             <h4>Work updates</h4>
-            {!(task.updates || []).length && <p>No updates yet.</p>}
+            {task.detailVisible === false
+              ? <p>Summary view: progress notes are private to the assignee and their department managers.</p>
+              : !(task.updates || []).length && <p>No updates yet.</p>}
             <div className="task-file-list">
               {(task.updates || []).map(u => (
                 <div className="task-file-row" key={u.id} style={{ alignItems: 'flex-start' }}>
@@ -289,7 +301,17 @@ function DetailsModal({ taskId, me, onClose, onChanged }) {
                   <div className="task-file-info">
                     <strong>{u.authorName} · {COLUMNS.find(c => c.key === u.statusAfter)?.label || u.statusAfter}</strong>
                     <small>{fmtTime(u.createdAt)}</small>
-                    <p style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap' }}>{u.message}</p>
+                    <p style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{u.message}</p>
+                    {(u.links || []).map((l, i) => (
+                      <a key={i} href={l.url} target="_blank" rel="noopener noreferrer">{l.title}</a>
+                    ))}
+                    {(u.files || []).map(f => (
+                      <button key={f.id} type="button" className="btn ghost"
+                        onClick={() => taskApi.downloadUpdateFile(task.id, u.id, f.id, f.fileName)
+                          .catch(e => setError(e.message))}>
+                        <Download size={15} /> {f.fileName} ({Math.ceil(f.fileSize / 1024)} KB)
+                      </button>
+                    ))}
                   </div>
                 </div>
               ))}
@@ -301,6 +323,36 @@ function DetailsModal({ taskId, me, onClose, onChanged }) {
                 <textarea rows={3} maxLength={2000} value={message} disabled={busy}
                   onChange={e => setMessage(e.target.value)}
                   placeholder="What is the progress? (required for a plain update)" />
+                <input ref={pickRef} type="file" multiple hidden
+                  accept=".pdf,.xls,.xlsx,.jpg,.jpeg,.png,.webp"
+                  onChange={e => { setFiles(prev => [...prev, ...e.target.files].slice(0, 5)); e.target.value = ''; }} />
+                <button type="button" className="task-upload-area" disabled={busy || files.length >= 5}
+                  onClick={() => pickRef.current?.click()}>
+                  <Upload size={20} /><span>Add evidence (PDF, Excel, image; max 5, 10 MB each)</span>
+                </button>
+                {files.map((f, i) => (
+                  <div className="task-file-row" key={`${f.name}-${i}`}>
+                    <FileText size={18} />
+                    <div className="task-file-info"><strong>{f.name}</strong><small>{Math.ceil(f.size / 1024)} KB</small></div>
+                    {f.type.startsWith('image/') && (
+                      <img alt="" height="40" src={URL.createObjectURL(f)} onLoad={e => URL.revokeObjectURL(e.target.src)} />
+                    )}
+                    <button type="button" className="task-close" disabled={busy} aria-label="Remove file"
+                      onClick={() => setFiles(files.filter((_, x) => x !== i))}><X size={16} /></button>
+                  </div>
+                ))}
+                {links.map((l, i) => (
+                  <div className="task-file-row" key={i}>
+                    <input placeholder="Link title" value={l.title} disabled={busy}
+                      onChange={e => setLinks(links.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))} />
+                    <input placeholder="Google Sheets URL" value={l.url} disabled={busy}
+                      onChange={e => setLinks(links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} />
+                    <button type="button" className="task-close" disabled={busy} aria-label="Remove link"
+                      onClick={() => setLinks(links.filter((_, x) => x !== i))}><X size={16} /></button>
+                  </div>
+                ))}
+                <button type="button" className="btn ghost" disabled={busy || links.length >= 10}
+                  onClick={() => setLinks([...links, { title: '', url: '' }])}>Add Google Sheet link</button>
                 <div className="task-modal-footer">
                   {task.status === 'PENDING' && (
                     <button type="button" className="btn ghost" disabled={busy}
@@ -308,8 +360,10 @@ function DetailsModal({ taskId, me, onClose, onChanged }) {
                   )}
                   <button type="button" className="btn ghost" disabled={busy}
                     onClick={() => post(null)}>Post update</button>
-                  <button type="button" className="btn" disabled={busy}
-                    onClick={() => post('COMPLETED')}>Mark completed</button>
+                  {task.status === 'IN_PROGRESS' && (
+                    <button type="button" className="btn" disabled={busy}
+                      onClick={() => post('COMPLETED')}>Mark completed</button>
+                  )}
                 </div>
               </>
             )}
@@ -385,6 +439,7 @@ export default function TaskCenter({ user }) {
   const [data, setData] = useState({});
   const [people, setPeople] = useState([]);
   const [error, setError] = useState('');
+  const [loaded, setLoaded] = useState(false);
   const [success, setSuccess] = useState('');
   const [assigning, setAssigning] = useState(false);
   const [openId, setOpenId] = useState(null);
@@ -401,6 +456,8 @@ export default function TaskCenter({ user }) {
       setError('');
     } catch (e) {
       setError(e.message || 'Unable to load tasks.');
+    } finally {
+      setLoaded(true);
     }
   }, [cap]);
 
@@ -441,7 +498,7 @@ export default function TaskCenter({ user }) {
           <small>
             {tab === 'mine' && 'Work assigned to you. Open a task to post updates.'}
             {tab === 'assigned' && 'Work you assigned. You are notified when it is updated.'}
-            {tab === 'team' && 'View only. You are notified only about tasks you assigned.'}
+            {tab === 'team' && 'Monitoring view. You cannot update these tasks.'}
           </small>
         </div>
         {cap.assign && (
@@ -464,6 +521,7 @@ export default function TaskCenter({ user }) {
       {success && <p className="ok" role="status">{success}</p>}
       {error && <p className="err" role="alert">{error}</p>}
 
+      {!loaded && !error && <p role="status">Loading tasks...</p>}
       <Board
         tasks={tasks}
         showAssigner={tab !== 'assigned'}

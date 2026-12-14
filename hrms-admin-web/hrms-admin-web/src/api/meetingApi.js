@@ -1,10 +1,12 @@
 
 
 
-const BASE = (
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:8085/api'
-).replace(/\/+$/, '');
+// Vite serves HTTPS and proxies /api to the local Spring Boot server.
+// Avoid sending the browser directly to HTTP localhost (CORS / origin mismatch).
+const configuredBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+const BASE = import.meta.env.DEV && /^http:\/\/(localhost|127\.0\.0\.1):8085\/api$/i.test(configuredBase)
+  ? '/api'
+  : configuredBase;
 
 // ==============================================
 // BACKEND REQUEST
@@ -34,7 +36,7 @@ async function request(method, path, body) {
 
         Accept: 'application/json',
 
-        'Content-Type': 'application/json',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
 
         Authorization: `Bearer ${token}`,
 
@@ -53,8 +55,9 @@ async function request(method, path, body) {
     );
   }
 
-  const data = await response.json()
-    .catch(() => null);
+  const raw = await response.text();
+  let data = null;
+  try { data = JSON.parse(raw); } catch { /* proxy or security response */ }
 
   if (!response.ok) {
 
@@ -64,236 +67,49 @@ async function request(method, path, body) {
 
       data?.error ||
 
-      `Meeting request failed (${response.status})`
+      (response.status === 401 ? 'Session expired. Please sign in again.' :
+       response.status === 403 ? 'Meeting access denied. Sign in again; if this continues, contact your administrator.' :
+       `Meeting request failed (${response.status})`)
 
     );
   }
 
+  if (data === null) throw new Error('Invalid response from HRMS meeting API. Check the backend connection.');
   return data;
 }
 
-// ==============================================
-// NOTIFY MEETING CHANGES
-// ==============================================
-
-function notifyMeetingChange() {
-
-  window.dispatchEvent(
-    new Event('hrms:meetings-changed')
-  );
-
-  localStorage.setItem(
-    'hrms_meeting_sync',
-    String(Date.now())
-  );
+async function transfer(path, options={},downloadName){
+ const token=localStorage.getItem('token');if(!token)throw new Error('Login required');
+ const response=await fetch(BASE+path,{...options,headers:{Authorization:`Bearer ${token}`}});
+ if(!response.ok){const error=await response.json().catch(()=>null);throw new Error(error?.error||`Meeting request failed (${response.status})`);}
+ if(downloadName){const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download=downloadName;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);return;}
+ return response.json();
 }
-
-// ==============================================
-// VALIDATE PARTICIPANTS
-// ==============================================
-
-function prepareParticipants(meeting) {
-
-  const selected =
-    Array.isArray(meeting.participantDetails)
-
-      ? meeting.participantDetails
-
-      : Array.isArray(meeting.participants)
-
-        ? meeting.participants
-
-        : [];
-
-  if (!selected.length) {
-
-    throw new Error(
-      'Select at least one participant.'
-    );
-  }
-
-  const unique = new Map();
-
-  selected.forEach(person => {
-
-    if (
-      !person ||
-      typeof person !== 'object'
-    ) {
-
-      throw new Error(
-        'Please update the meeting participant selector to use participant IDs.'
-      );
-    }
-
-    const id = Number(person.id);
-
-    const type = String(
-      person.type || ''
-    ).trim().toUpperCase();
-
-    if (
-      !Number.isSafeInteger(id) ||
-      id <= 0 ||
-      !['ADMIN', 'HOD'].includes(type)
-    ) {
-
-      throw new Error(
-        'Invalid participant. Please select again.'
-      );
-    }
-
-    unique.set(`${type}:${id}`, {
-
-      id,
-
-      type,
-
-    });
-
-  });
-
-  return Array.from(unique.values());
-}
-
-// ==============================================
-// MEETING API
-// ==============================================
-
 export const meetingApi = {
-
-  // GET REAL MEETINGS
-
-  meetings: () => request(
-    'GET',
-    '/meetings'
-  ),
-
-  // GET ACTIVE PARTICIPANTS
-
-  meetingParticipants: () => request(
-    'GET',
-    '/meetings/participants'
-  ),
-
-  // CREATE / EDIT MEETING
-
-  saveMeeting: async meeting => {
-
-    if (!meeting) {
-
-      throw new Error(
-        'Meeting details are required.'
-      );
-    }
-
-    const title = String(
-      meeting.title || ''
-    ).trim();
-
-    const startTime = String(
-      meeting.startTime ||
-      meeting.time ||
-      ''
-    ).slice(0, 5);
-
-    const endTime = String(
-      meeting.endTime || ''
-    ).slice(0, 5);
-
-    if (!title) {
-
-      throw new Error(
-        'Meeting title is required.'
-      );
-    }
-
-    if (!meeting.date) {
-
-      throw new Error(
-        'Meeting date is required.'
-      );
-    }
-
-    if (!startTime || !endTime) {
-
-      throw new Error(
-        'Select From time and To time.'
-      );
-    }
-
-    if (endTime <= startTime) {
-
-      throw new Error(
-        'End time must be after start time.'
-      );
-    }
-
-    const participants =
-      prepareParticipants(meeting);
-
-    const payload = {
-
-      title,
-
-      date: meeting.date,
-
-      startTime,
-
-      endTime,
-
-      description:
-        meeting.description || '',
-
-      participants,
-
-      version:
-        meeting.version ?? null,
-
-    };
-
-    const saved = meeting.id
-
-      ? await request(
-
-          'PUT',
-
-          `/meetings/${meeting.id}`,
-
-          payload
-
-        )
-
-      : await request(
-
-          'POST',
-
-          '/meetings',
-
-          payload
-
-        );
-
-    notifyMeetingChange();
-
-    return saved;
-  },
-
-  // COMPLETE MEETING
-
-  completeMeeting: async id => {
-
-    const result = await request(
-
-      'PATCH',
-
-      `/meetings/${id}/complete`
-
-    );
-
-    notifyMeetingChange();
-
-    return result;
-  },
-
+ meetings: (from,to) => request('GET','/meetings'+(from&&to?`?from=${from}&to=${to}`:'')),
+ meetingParticipants: (id) => request('GET','/meetings/participants'+(id?`?meetingId=${id}`:'')),
+ previewSeries: (meeting,repeat,count) => request('POST','/meetings/series/preview',{meeting,repeat,count}),
+ createSeries: (meeting,repeat,count) => request('POST','/meetings/series',{meeting,repeat,count}),
+ preview: (f) => request('POST','/meetings/preview'+(f.id?`?exclude=${f.id}`:''),f),
+ detail: id => request('GET',`/meetings/${id}`),
+ saveMeeting: f => request(f.id?'PUT':'POST',f.id?`/meetings/${f.id}`:'/meetings',f),
+ transition: (id,action,reason) => request('PATCH',`/meetings/${id}/${action}`,{reason}),
+ completeMeeting: id => request('PATCH',`/meetings/${id}/complete`),
+ rsvp: (id,response,reason) => request('POST',`/meetings/${id}/rsvp`,{response,reason}),
+ attendance: (id,participantKey,status,remarks) => request('PUT',`/meetings/${id}/attendance`,{participantKey,status,remarks}),
+ minutes: (id,content,publish) => request('PUT',`/meetings/${id}/minutes`,{content,publish}),
+ requests: () => request('GET','/meetings/requests'),
+ managers: () => request('GET','/meetings/requests/managers'),
+ requestMeeting: f => request('POST','/meetings/requests',f),
+ decide: (id,f) => request('PUT',`/meetings/requests/${id}`,f),
+ convert: (id,f) => request('POST',`/meetings/requests/${id}/convert`,f),
+ attachments: id => request('GET',`/meetings/${id}/attachments`),
+ upload: (id,file) => {const data=new FormData();data.append('file',file);return transfer(`/meetings/${id}/attachments`,{method:'POST',body:data});},
+ removeAttachment: (id,fid) => request('DELETE',`/meetings/${id}/attachments/${fid}`),
+ download: (id,f) => transfer(`/meetings/${id}/attachments/${f.id}`,{},f.fileName),
+ actions: id => request('GET',`/meetings/${id}/actions`),
+ addAction: (id,f) => request('POST',`/meetings/${id}/actions`,f),
+ convertAction: (id,aid) => request('POST',`/meetings/${id}/actions/${aid}/task`,{}),
+ report: (from,to,format) => transfer(`/meetings/report?from=${from}&to=${to}&format=${format}`,{},`meeting-report-${from}-${to}.${format}`),
+ history: id => request('GET',`/meetings/${id}/history`),
 };

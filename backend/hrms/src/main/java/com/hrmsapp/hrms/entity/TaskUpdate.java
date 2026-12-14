@@ -38,6 +38,10 @@ public class TaskUpdate {
     @Column(nullable = false, length = 30)
     public String statusAfter;
 
+    // "title<TAB>url" per line; only https://docs.google.com/spreadsheets/d/ links are stored
+    @Column(columnDefinition = "TEXT")
+    public String sheetLinks;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     public LocalDateTime createdAt;
 

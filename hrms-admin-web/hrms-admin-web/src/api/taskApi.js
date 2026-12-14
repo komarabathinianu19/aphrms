@@ -34,7 +34,7 @@ async function request(
     Authorization: `Bearer ${token}`,
 
     Accept: download
-      ? 'application/pdf'
+      ? '*/*'
       : 'application/json',
 
   };
@@ -269,14 +269,38 @@ export const taskApi = {
 
   // POST A WORK UPDATE (assignee only). status optional: IN_PROGRESS | COMPLETED
 
-  async addTaskUpdate(id, message, status) {
-    const saved = await request(
-      `/tasks/${id}/updates`,
-      'POST',
-      { message, status: status || null }
-    );
+  async addTaskUpdate(id, message, status, evidence = {}) {
+    const files = Array.from(evidence.files || []);
+    const links = (evidence.links || []).map(l => ({ title: l.title.trim(), url: l.url.trim() }));
+    const payload = { message, status: status || null, links };
+    let body = payload;
+    if (files.length) {
+      if (files.length > MAX_FILES) throw new Error('Attach at most 5 files.');
+      if (files.some(f => f.size === 0 || f.size > MAX_FILE_SIZE)) {
+        throw new Error('Each file must be between 1 byte and 10 MB.');
+      }
+      body = new FormData();
+      body.append('update', new Blob([JSON.stringify(payload)], { type: 'application/json' }));
+      files.forEach(f => body.append('files', f, f.name));
+    }
+    const saved = await request(`/tasks/${id}/updates`, 'POST', body);
     notifyChange();
     return saved;
+  },
+
+  // DOWNLOAD EVIDENCE OF A PROGRESS UPDATE (authorised again by the server)
+
+  async downloadUpdateFile(taskId, updateId, fileId, fileName) {
+    const blob = await request(
+      `/tasks/${taskId}/updates/${updateId}/files/${fileId}`, 'GET', undefined, true);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName || 'evidence';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 
   // GET ACTIVE EMPLOYEES

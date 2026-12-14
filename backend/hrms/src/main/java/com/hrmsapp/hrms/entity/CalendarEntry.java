@@ -45,6 +45,39 @@ public class CalendarEntry {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
+    @Column(name="end_date")
+    private LocalDate endDate;
+    @Column(length=40)
+    private String category;
+    @Column(length=20)
+    private String status;
+    
+    private Boolean allDay;
+    
+    private java.time.LocalTime startTime;
+    
+    private java.time.LocalTime endTime;
+    @Column(length=250)
+    private String location;
+    @Column(length=20)
+    private String scope;
+    @Column(length=6000)
+    private String targetIds;
+    
+    private Boolean notifyUsers;
+    
+    private Boolean holidayOverride;
+    @Column(length=255)
+    private String modifiedBy;
+    @Column(length=80, unique=true)
+    private String requestKey;
+
+    @Column(length=64, unique=true)
+    private String duplicateKey;
+
+    public String getDuplicateKey() { return duplicateKey; }
+    public void setDuplicateKey(String value) { this.duplicateKey = value; }
+
     @Version
     private Long version;
 
@@ -124,4 +157,31 @@ public class CalendarEntry {
     public Long getVersion() {
         return version;
     }
+
+    public LocalDate getEndDate() { return endDate; }
+    public void setEndDate(LocalDate value) { this.endDate = value; }
+    public String getCategory() { return category; }
+    public void setCategory(String value) { this.category = value; }
+    public String getStatus() { return status; }
+    public void setStatus(String value) { this.status = value; }
+    public Boolean getAllDay() { return allDay; }
+    public void setAllDay(Boolean value) { this.allDay = value; }
+    public java.time.LocalTime getStartTime() { return startTime; }
+    public void setStartTime(java.time.LocalTime value) { this.startTime = value; }
+    public java.time.LocalTime getEndTime() { return endTime; }
+    public void setEndTime(java.time.LocalTime value) { this.endTime = value; }
+    public String getLocation() { return location; }
+    public void setLocation(String value) { this.location = value; }
+    public String getScope() { return scope; }
+    public void setScope(String value) { this.scope = value; }
+    public String getTargetIds() { return targetIds; }
+    public void setTargetIds(String value) { this.targetIds = value; }
+    public Boolean getNotifyUsers() { return notifyUsers; }
+    public void setNotifyUsers(Boolean value) { this.notifyUsers = value; }
+    public Boolean getHolidayOverride() { return holidayOverride; }
+    public void setHolidayOverride(Boolean value) { this.holidayOverride = value; }
+    public String getModifiedBy() { return modifiedBy; }
+    public void setModifiedBy(String value) { this.modifiedBy = value; }
+    public String getRequestKey() { return requestKey; }
+    public void setRequestKey(String value) { this.requestKey = value; }
 }

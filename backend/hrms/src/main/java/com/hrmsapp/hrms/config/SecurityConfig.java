@@ -695,6 +695,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import org.springframework.http.HttpMethod;
+import jakarta.servlet.DispatcherType;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.security.web.authentication.Http403ForbiddenEntryPoint;
+import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 
@@ -770,7 +774,27 @@ public class SecurityConfig {
                 )
             )
 
+            .exceptionHandling(errors -> errors
+                .defaultAuthenticationEntryPointFor((request, response, failure) -> {
+                    response.setStatus(401);
+                    response.setContentType("application/json");
+                    response.setCharacterEncoding("UTF-8");
+                    response.getWriter().write("{\"error\":\"Session expired or invalid. Please sign in again.\"}");
+                }, meetingRoutes())
+                .defaultAuthenticationEntryPointFor(new Http403ForbiddenEntryPoint(), request -> true)
+                .defaultAccessDeniedHandlerFor((request, response, failure) -> {
+                    response.setStatus(403);
+                    response.setContentType("application/json");
+                    response.setCharacterEncoding("UTF-8");
+                    response.getWriter().write("{\"error\":\"You do not have permission for this meeting action.\"}");
+                }, meetingRoutes())
+                .defaultAccessDeniedHandlerFor(new AccessDeniedHandlerImpl(), request -> true)
+            )
             .authorizeHttpRequests(auth -> auth
+
+                // Internal error dispatch must preserve the actual response status,
+                // rather than turn a 404/500 into an administrator-only 403.
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 
                 // ==================================
                 // 1. PUBLIC AUTHENTICATION APIs
@@ -826,58 +850,30 @@ public class SecurityConfig {
                 // 4. MEETING MANAGEMENT
                 // ==================================
 
-                .requestMatchers(
-
-                    HttpMethod.GET,
-
-                    "/api/meetings/participants"
-
-                ).hasRole("SUPERADMIN")
-
-                .requestMatchers(
-
-                    HttpMethod.GET,
-
-                    "/api/meetings"
-
-                ).hasAnyRole(
-
-                    "ADMIN",
-
-                    "SUPERADMIN"
-                )
-
-                .requestMatchers(
-
-                    HttpMethod.POST,
-
-                    "/api/meetings"
-
-                ).hasRole("SUPERADMIN")
-
-                .requestMatchers(
-
-                    HttpMethod.PUT,
-
-                    "/api/meetings/**"
-
-                ).hasRole("SUPERADMIN")
-
-                .requestMatchers(
-
-                    HttpMethod.PATCH,
-
-                    "/api/meetings/**"
-
-                ).hasRole("SUPERADMIN")
-
-                .requestMatchers(
-
-                    "/api/meetings",
-
-                    "/api/meetings/**"
-
-                ).denyAll()
+                // Scheduling and organizer-only mutations. RSVP and recipient reads remain available to all five roles.
+                .requestMatchers(HttpMethod.POST, "/api/meetings", "/api/meetings/preview",
+                    "/api/meetings/series", "/api/meetings/series/preview", "/api/meetings/requests/*/convert",
+                    "/api/meetings/*/attachments", "/api/meetings/*/actions", "/api/meetings/*/actions/*/task")
+                    .hasAnyRole("ADMIN", "SUPERADMIN", "HOD")
+                .requestMatchers(HttpMethod.PUT, "/api/meetings/*", "/api/meetings/*/attendance", "/api/meetings/*/minutes")
+                    .hasAnyRole("ADMIN", "SUPERADMIN", "HOD")
+                .requestMatchers(HttpMethod.PATCH, "/api/meetings/*/start", "/api/meetings/*/complete", "/api/meetings/*/cancel")
+                    .hasAnyRole("ADMIN", "SUPERADMIN", "HOD")
+                .requestMatchers(HttpMethod.DELETE, "/api/meetings/*/attachments/*")
+                    .hasAnyRole("ADMIN", "SUPERADMIN", "HOD")
+                .requestMatchers(HttpMethod.GET, "/api/meetings/participants", "/api/meetings/*/history")
+                    .hasAnyRole("ADMIN", "SUPERADMIN", "HOD")
+                .requestMatchers(HttpMethod.POST, "/api/meetings/requests").hasRole("EMPLOYEE")
+                .requestMatchers(HttpMethod.PUT, "/api/meetings/requests/*").hasAnyRole("EMPLOYEE", "HOD")
+                // Read routes (including dashboard, calendar and report consumers)
+                // and an invitee's own RSVP must not inherit organizer permissions.
+                .requestMatchers(HttpMethod.GET, "/api/meetings", "/api/meetings/*",
+                    "/api/meetings/report", "/api/meetings/requests", "/api/meetings/requests/managers", "/api/meetings/*/attachments",
+                    "/api/meetings/*/attachments/*", "/api/meetings/*/actions")
+                    .hasAnyRole("ADMIN", "SUPERADMIN", "HOD", "TEAM_LEADER", "EMPLOYEE")
+                .requestMatchers(HttpMethod.POST, "/api/meetings/*/rsvp")
+                    .hasAnyRole("ADMIN", "SUPERADMIN", "HOD", "TEAM_LEADER", "EMPLOYEE")
+                .requestMatchers("/api/meetings", "/api/meetings/**").denyAll()
 
                 // ==================================
                 // 5. NOTIFICATION MANAGEMENT
@@ -947,35 +943,10 @@ public class SecurityConfig {
     "EMPLOYEE"
 )
 
-// ONLY ADMIN CAN CREATE HOLIDAY OR EVENT
-
-.requestMatchers(
-
-    HttpMethod.POST,
-
-    "/api/calendar"
-
-).hasRole("ADMIN")
-
-// ONLY ADMIN CAN EDIT
-
-.requestMatchers(
-
-    HttpMethod.PUT,
-
-    "/api/calendar/*"
-
-).hasRole("ADMIN")
-
-// ONLY ADMIN CAN DELETE
-
-.requestMatchers(
-
-    HttpMethod.DELETE,
-
-    "/api/calendar/*"
-
-).hasRole("ADMIN")
+// Calendar mutations: both administrator roles; service also checks active identity.
+.requestMatchers(HttpMethod.POST, "/api/calendar", "/api/calendar/**").hasAnyRole("ADMIN", "SUPERADMIN")
+.requestMatchers(HttpMethod.PUT, "/api/calendar", "/api/calendar/**").hasAnyRole("ADMIN", "SUPERADMIN")
+.requestMatchers(HttpMethod.DELETE, "/api/calendar", "/api/calendar/**").hasAnyRole("ADMIN", "SUPERADMIN")
 
 // DENY OTHER CALENDAR OPERATIONS
 
@@ -991,31 +962,13 @@ public class SecurityConfig {
 // ANNOUNCEMENT API PERMISSIONS
 // ==========================================
 
-.requestMatchers(
-        HttpMethod.GET,
-        "/api/announcements",
-        "/api/announcements/**"
-).hasAnyRole("ADMIN", "SUPERADMIN")
-
-.requestMatchers(
-        HttpMethod.POST,
-        "/api/announcements"
-).hasAnyRole("ADMIN", "SUPERADMIN")
-
-.requestMatchers(
-        HttpMethod.PUT,
-        "/api/announcements/**"
-).hasAnyRole("ADMIN", "SUPERADMIN")
-
-.requestMatchers(
-        HttpMethod.DELETE,
-        "/api/announcements/**"
-).hasAnyRole("ADMIN", "SUPERADMIN")
-
-.requestMatchers(
-        "/api/announcements",
-        "/api/announcements/**"
-).denyAll()
+.requestMatchers(HttpMethod.GET, "/api/announcements/management", "/api/announcements/audience", "/api/announcements/*/statistics", "/api/announcements/*/history").hasAnyRole("ADMIN", "SUPERADMIN")
+.requestMatchers(HttpMethod.GET, "/api/announcements", "/api/announcements/**").hasAnyRole("ADMIN", "SUPERADMIN", "HOD", "TEAM_LEADER", "EMPLOYEE")
+.requestMatchers(HttpMethod.POST, "/api/announcements/*/read", "/api/announcements/*/acknowledge").hasAnyRole("ADMIN", "SUPERADMIN", "HOD", "TEAM_LEADER", "EMPLOYEE")
+.requestMatchers(HttpMethod.POST, "/api/announcements", "/api/announcements/**").hasAnyRole("ADMIN", "SUPERADMIN")
+.requestMatchers(HttpMethod.PUT, "/api/announcements/**").hasAnyRole("ADMIN", "SUPERADMIN")
+.requestMatchers(HttpMethod.DELETE, "/api/announcements/**").hasAnyRole("ADMIN", "SUPERADMIN")
+.requestMatchers("/api/announcements", "/api/announcements/**").denyAll()
 
 // ==========================================
 // URGENT TASK MANAGEMENT
@@ -1094,6 +1047,9 @@ public class SecurityConfig {
                 ).hasAnyRole("EMPLOYEE", "TEAM_LEADER", "HOD", "ADMIN", "SUPERADMIN")
 
                 // everything else is for administrators only
+                .requestMatchers("/api/work-logs", "/api/work-logs/**", "/api/reports", "/api/reports/**")
+                .hasAnyRole("EMPLOYEE", "TEAM_LEADER", "HOD", "ADMIN", "SUPERADMIN")
+
                 .anyRequest()
                 .hasAnyRole("ADMIN", "SUPERADMIN")
             )
@@ -1115,6 +1071,13 @@ public class SecurityConfig {
     // ==========================================
     // CORS CONFIGURATION
     // ==========================================
+
+    private RequestMatcher meetingRoutes() {
+        return request -> {
+            String path = request.getRequestURI().substring(request.getContextPath().length());
+            return path.equals("/api/meetings") || path.startsWith("/api/meetings/");
+        };
+    }
 
     @Bean
     public CorsConfigurationSource

@@ -1,10 +1,15 @@
+import MeetingsPage, {MeetingWidget} from './meetings';
 import { useEffect, useState } from 'react';
 import { Routes, Route, NavLink, Navigate, Link, useLocation } from 'react-router-dom';
-import { Home, User, KeyRound, CalendarCheck, CheckSquare } from 'lucide-react';
+import { Home, User, KeyRound, CalendarCheck, CheckSquare, CalendarRange, Megaphone } from 'lucide-react';
 import SelfAttendance from './selfAttendance';
 import { selfApi } from './api/selfApi';
 import TaskCenter from './tasks';
+import WorkLogs from './workLogs';
+import Reports from './reports';
 import NotificationBell from './notifications';
+import { CalendarPage } from './calendar';
+import { AnnouncementPage, AnnouncementWidget } from './announcements';
 
 // same list the admin screens use until the Department API exists
 const DEPARTMENTS = { 1: 'Sales', 2: 'Legal', 3: 'Accounts', 4: 'Digital', 5: 'IT' };
@@ -12,7 +17,12 @@ const DEPARTMENTS = { 1: 'Sales', 2: 'Legal', 3: 'Accounts', 4: 'Digital', 5: 'I
 const NAV = [
   ['/', 'Home', Home],
   ['/tasks', 'Tasks', CheckSquare],
+  ['/updates', 'Work updates', CheckSquare],
+  ['/reports', 'Reports', CheckSquare],
   ['/attendance', 'Attendance', CalendarCheck],
+  ['/calendar', 'Calendar', CalendarRange],
+  ['/meetings', 'Meetings', CalendarRange],
+  ['/announcements', 'Announcements', Megaphone],
   ['/profile', 'My profile', User],
   ['/password', 'Change password', KeyRound],
 ];
@@ -158,10 +168,16 @@ export default function EmployeeApp({ user, onLogout }) {
                 <div className="emp-card">
                   Still using the password from your email? <Link to="/password">Change your password</Link>.
                 </div>
+                <MeetingWidget/><AnnouncementWidget />
               </>
             } />
             <Route path="/tasks" element={<TaskCenter user={me} />} />
+            <Route path="/updates" element={<WorkLogs user={me} />} />
+            <Route path="/reports" element={<Reports user={me} />} />
             <Route path="/attendance" element={<SelfAttendance />} />
+            <Route path="/calendar" element={<CalendarPage />} />
+            <Route path="/meetings" element={<MeetingsPage />} />
+            <Route path="/announcements" element={<AnnouncementPage user={me} />} />
             <Route path="/profile" element={
               <>
                 <Head icon={User} title="My profile" text="Ask HR if any detail needs correcting." />

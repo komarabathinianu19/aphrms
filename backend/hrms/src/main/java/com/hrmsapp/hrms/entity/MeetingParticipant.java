@@ -50,6 +50,14 @@ public class MeetingParticipant {
     private String email;
 
     private Long deptId;
+    public Boolean withdrawn;
+    public String rsvp;
+    public java.time.Instant respondedAt;
+    @Column(length=500) public String declineReason;
+    public String attendance;
+    @Column(length=500) public String attendanceRemarks;
+    public Integer remindedRevision;
+
 
     public Long getId() {
         return id;

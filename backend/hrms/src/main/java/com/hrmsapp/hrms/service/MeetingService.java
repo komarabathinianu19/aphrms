@@ -1,991 +1,109 @@
-
 package com.hrmsapp.hrms.service;
-
 import com.hrmsapp.hrms.dto.MeetingRequest;
-import com.hrmsapp.hrms.entity.Meeting;
-import com.hrmsapp.hrms.entity.MeetingParticipant;
-import com.hrmsapp.hrms.entity.User;
-import com.hrmsapp.hrms.repository.MeetingRepository;
-import com.hrmsapp.hrms.repository.UserRepository;
-import com.hrmsapp.hrms.repository.EmployeeRepository;
-
+import com.hrmsapp.hrms.entity.*;
+import com.hrmsapp.hrms.repository.*;
+import com.hrmsapp.hrms.service.AnnouncementRules.Account;
+import com.hrmsapp.hrms.service.AnnouncementRules.Audience;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-
-import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-
+import java.time.*;
+import org.springframework.web.multipart.MultipartFile;
+import java.io.IOException;
+import com.hrmsapp.hrms.dto.TaskRequest;
+import java.util.*;
+import java.util.stream.Collectors;
 @Service
 public class MeetingService {
-
-    private final MeetingRepository meetingRepository;
-
-    private final UserRepository userRepository;
-
-    private final EmployeeRepository employeeRepository;
-    private final NotificationService notificationService;
-
-    private static final ZoneId INDIA_ZONE =
-        ZoneId.of("Asia/Kolkata");
-        
-public MeetingService(
-
-    MeetingRepository meetingRepository,
-
-    UserRepository userRepository,
-
-    EmployeeRepository employeeRepository,
-
-    NotificationService notificationService
-
-) {
-
-    this.meetingRepository = meetingRepository;
-
-    this.userRepository = userRepository;
-
-    this.employeeRepository = employeeRepository;
-
-    this.notificationService = notificationService;
-}
-
-  
-    // ==========================================
-    // GET AUTHENTICATED USER
-    // ==========================================
-
-    private User getUser(String email) {
-
-        return userRepository
-
-            .findByEmailIgnoreCase(email)
-
-            .filter(User::isActive)
-
-            .orElseThrow(() ->
-
-                new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "Account access denied"
-                )
-            );
-    }
-
-    // ==========================================
-    // SUPER ADMIN PERMISSION
-    // ==========================================
-
-    private User requireSuperAdmin(String email) {
-
-        User user = getUser(email);
-
-        if (!"superadmin".equalsIgnoreCase(
-                user.getRole()
-        )) {
-
-            throw new ResponseStatusException(
-                HttpStatus.FORBIDDEN,
-                "Only Super Admin can schedule meetings"
-            );
-        }
-
-        return user;
-    }
-
-    // ==========================================
-    // ACTIVE PARTICIPANTS
-    // ==========================================
-
-    @Transactional(readOnly = true)
-    public Map<String, Object> getAvailableParticipants(
-        String email
-    ) {
-
-        requireSuperAdmin(email);
-
-        List<Map<String, Object>> admins =
-            new ArrayList<>();
-
-        List<Map<String, Object>> heads =
-            new ArrayList<>();
-
-        // Actual active Admins from hrms_users
-
-        userRepository.findAll()
-
-            .stream()
-
-            .filter(user ->
-
-                user.isActive()
-
-                && "admin".equalsIgnoreCase(
-                    user.getRole()
-                )
-
-            )
-
-            .forEach(user -> {
-
-                Map<String, Object> data =
-                    new LinkedHashMap<>();
-
-                data.put("id", user.getId());
-
-                data.put("type", "ADMIN");
-
-                data.put("name", user.getName());
-
-                data.put("email", user.getEmail());
-
-                data.put("role", "Admin");
-
-                admins.add(data);
-            });
-
-        // Actual active HODs from hrms_employees
-
-        employeeRepository.findAll()
-
-            .stream()
-
-            .filter(employee ->
-
-                employee.isActive()
-
-                && "APPROVED".equals(
-                    employee.getRegStatus()
-                )
-
-                && "Department Head".equals(
-                    employee.getRole()
-                )
-
-            )
-
-            .forEach(employee -> {
-
-                Map<String, Object> data =
-                    new LinkedHashMap<>();
-
-                data.put("id", employee.getId());
-
-                data.put("type", "HOD");
-
-                data.put("name", employee.getName());
-
-                data.put("email", employee.getEmail());
-
-                data.put(
-                    "deptId",
-                    employee.getDeptId()
-                );
-
-                data.put(
-                    "role",
-                    "Department Head"
-                );
-
-                heads.add(data);
-            });
-
-        return Map.of(
-
-            "admins", admins,
-
-            "heads", heads
-        );
-    }
-
-    // ==========================================
-    // VALIDATE MEETING DETAILS
-    // ==========================================
-
-    private void validate(MeetingRequest request) {
-
-        if (request == null) {
-
-            throw new IllegalArgumentException(
-                "Meeting details are required"
-            );
-        }
-
-        if (
-
-            request.title() == null
-
-            || request.title().isBlank()
-
-            || request.title().trim().length() > 200
-
-        ) {
-
-            throw new IllegalArgumentException(
-                "Enter a valid meeting title"
-            );
-        }
-
-        if (request.date() == null) {
-
-            throw new IllegalArgumentException(
-                "Meeting date is required"
-            );
-        }
-
-        if (
-
-            request.startTime() == null
-
-            || request.endTime() == null
-
-        ) {
-
-            throw new IllegalArgumentException(
-                "Start time and end time are required"
-            );
-        }
-
-        if (!request.endTime().isAfter(
-                request.startTime()
-        )) {
-
-            throw new IllegalArgumentException(
-                "End time must be after start time"
-            );
-        }
-
-        LocalDateTime start = LocalDateTime.of(
-
-            request.date(),
-
-            request.startTime()
-        );
-
-        if (start.isBefore(
-                LocalDateTime.now(INDIA_ZONE)
-        )) {
-
-            throw new IllegalArgumentException(
-                "Meeting start time must be in the future"
-            );
-        }
-
-        if (
-
-            request.description() != null
-
-            && request.description().length() > 3000
-
-        ) {
-
-            throw new IllegalArgumentException(
-                "Meeting description is too long"
-            );
-        }
-
-        if (
-
-            request.participants() == null
-
-            || request.participants().isEmpty()
-
-        ) {
-
-            throw new IllegalArgumentException(
-                "Select at least one participant"
-            );
-        }
-
-        if (request.participants().size() > 1000) {
-
-            throw new IllegalArgumentException(
-                "Too many meeting participants"
-            );
-        }
-    }
-
-    // ==========================================
-    // VERIFY AND CREATE PARTICIPANT
-    // ==========================================
-
-    private MeetingParticipant buildParticipant(
-
-        MeetingRequest.ParticipantRequest input
-
-    ) {
-
-        if (
-
-            input == null
-
-            || input.id() == null
-
-            || input.type() == null
-
-            || input.id() <= 0
-
-        ) {
-
-            throw new IllegalArgumentException(
-                "Invalid participant"
-            );
-        }
-
-        String type = input.type()
-
-            .trim()
-
-            .toUpperCase(Locale.ROOT);
-
-        MeetingParticipant participant =
-            new MeetingParticipant();
-
-        participant.setParticipantId(input.id());
-
-        participant.setParticipantType(type);
-
-        // ADMIN PARTICIPANT
-
-        if ("ADMIN".equals(type)) {
-
-            var admin = userRepository
-
-                .findById(input.id())
-
-                .filter(user ->
-
-                    user.isActive()
-
-                    && "admin".equalsIgnoreCase(
-                        user.getRole()
-                    )
-                )
-
-                .orElseThrow(() ->
-
-                    new IllegalArgumentException(
-                        "Selected Admin is inactive or unavailable"
-                    )
-                );
-
-            participant.setName(
-                admin.getName()
-            );
-
-            participant.setEmail(
-                admin.getEmail()
-            );
-
-        // DEPARTMENT HEAD PARTICIPANT
-
-        } else if ("HOD".equals(type)) {
-
-            var head = employeeRepository
-
-                .findById(input.id())
-
-                .filter(employee ->
-
-                    employee.isActive()
-
-                    && "APPROVED".equals(
-                        employee.getRegStatus()
-                    )
-
-                    && "Department Head".equals(
-                        employee.getRole()
-                    )
-
-                )
-
-                .orElseThrow(() ->
-
-                    new IllegalArgumentException(
-                        "Selected Department Head is unavailable"
-                    )
-                );
-
-            participant.setName(
-                head.getName()
-            );
-
-            participant.setEmail(
-                head.getEmail()
-            );
-
-            participant.setDeptId(
-                head.getDeptId()
-            );
-
-        } else {
-
-            throw new IllegalArgumentException(
-                "Invalid participant type"
-            );
-        }
-
-        return participant;
-    }
-
-    // ==========================================
-    // REMOVE DUPLICATE PARTICIPANTS
-    // ==========================================
-
-    private List<MeetingParticipant> prepareParticipants(
-        MeetingRequest request
-    ) {
-
-        Set<String> added = new HashSet<>();
-
-        List<MeetingParticipant> participants =
-            new ArrayList<>();
-
-        for (var input : request.participants()) {
-
-            var participant =
-                buildParticipant(input);
-
-            String key =
-
-                participant.getParticipantType()
-
-                + ":"
-
-                + participant.getParticipantId();
-
-            if (added.add(key)) {
-
-                participants.add(participant);
-            }
-        }
-
-        return participants;
-    }
-
-    // ==========================================
-    // COPY MEETING FORM DATA
-    // ==========================================
-
-    private void applyDetails(
-
-        Meeting meeting,
-
-        MeetingRequest request
-
-    ) {
-
-        meeting.setTitle(
-            request.title().trim()
-        );
-
-        meeting.setDate(
-            request.date()
-        );
-
-        meeting.setStartTime(
-            request.startTime()
-        );
-
-        meeting.setEndTime(
-            request.endTime()
-        );
-
-        meeting.setDescription(
-
-            request.description() == null
-
-                ? ""
-
-                : request.description().trim()
-        );
-    }
-
-    // ==========================================
-    // CALCULATE REAL MEETING STATUS
-    // ==========================================
-
-    private String getStatus(Meeting meeting) {
-
-        if (meeting.getCompletedAt() != null) {
-
-            return "HELD";
-        }
-
-        LocalDateTime now =
-            LocalDateTime.now(INDIA_ZONE);
-
-        LocalDateTime start = LocalDateTime.of(
-
-            meeting.getDate(),
-
-            meeting.getStartTime()
-        );
-
-        LocalDateTime end = LocalDateTime.of(
-
-            meeting.getDate(),
-
-            meeting.getEndTime()
-        );
-
-        if (!now.isBefore(end)) {
-
-            return "HELD";
-        }
-
-        if (!now.isBefore(start)) {
-
-            return "ONGOING";
-        }
-
-        return "UPCOMING";
-    }
-
-    // ==========================================
-    // SAFE FRONTEND RESPONSE
-    // ==========================================
-
-    private Map<String, Object> toResponse(
-        Meeting meeting
-    ) {
-
-        Map<String, Object> result =
-            new LinkedHashMap<>();
-
-        result.put("id", meeting.getId());
-
-        result.put("title", meeting.getTitle());
-
-        result.put("date", meeting.getDate());
-
-        result.put(
-            "startTime",
-            meeting.getStartTime().toString()
-        );
-
-        result.put(
-            "endTime",
-            meeting.getEndTime().toString()
-        );
-
-        // Compatibility with existing dashboard
-
-        result.put(
-            "time",
-            meeting.getStartTime().toString()
-        );
-
-        result.put(
-            "description",
-            meeting.getDescription()
-        );
-
-        result.put(
-            "by",
-            meeting.getCreatedBy()
-        );
-
-        result.put(
-            "status",
-            getStatus(meeting)
-        );
-
-        result.put(
-            "version",
-            meeting.getVersion()
-        );
-
-        result.put(
-            "createdAt",
-            meeting.getCreatedAt()
-        );
-
-        result.put(
-            "completedAt",
-            meeting.getCompletedAt()
-        );
-
-        List<Map<String, Object>> details =
-            new ArrayList<>();
-
-        List<String> names =
-            new ArrayList<>();
-
-        for (var participant :
-                meeting.getParticipants()) {
-
-            Map<String, Object> data =
-                new LinkedHashMap<>();
-
-            data.put(
-                "id",
-                participant.getParticipantId()
-            );
-
-            data.put(
-                "type",
-                participant.getParticipantType()
-            );
-
-            data.put(
-                "name",
-                participant.getName()
-            );
-
-            data.put(
-                "deptId",
-                participant.getDeptId()
-            );
-
-            details.add(data);
-
-            String role =
-
-                "ADMIN".equals(
-                    participant.getParticipantType()
-                )
-
-                ? "Admin"
-
-                : "Department Head";
-
-            names.add(
-
-                participant.getName()
-
-                + " · "
-
-                + role
-            );
-        }
-
-        result.put("participants", names);
-
-        result.put(
-            "participantDetails",
-            details
-        );
-
-        result.put(
-            "participantCount",
-            details.size()
-        );
-
-        return result;
-    }
-
- 
-// ==========================================
-// CREATE MEETING
-// SUPER ADMIN ONLY
-// ==========================================
-
-@Transactional
-public Map<String, Object> createMeeting(
-
-    MeetingRequest request,
-
-    String email
-
-) {
-
-    User organizer =
-        requireSuperAdmin(email);
-
-    validate(request);
-
-    List<MeetingParticipant> participants =
-        prepareParticipants(request);
-
-    Meeting meeting = new Meeting();
-
-    applyDetails(meeting, request);
-
-    meeting.setCreatedById(
-        organizer.getId()
-    );
-
-    meeting.setCreatedBy(
-        organizer.getName()
-    );
-
-    participants.forEach(
-        meeting::addParticipant
-    );
-
-    Meeting saved =
-        meetingRepository.saveAndFlush(meeting);
-
-    // ======================================
-    // NEW: NOTIFICATION TO INVITED ADMINS
-    // ======================================
-
-    Set<Long> notifiedAdmins = new HashSet<>();
-
-    for (MeetingParticipant participant :
-            saved.getParticipants()) {
-
-        if ("ADMIN".equalsIgnoreCase(
-                participant.getParticipantType()
-        )) {
-
-            Long adminId =
-                participant.getParticipantId();
-
-            if (!notifiedAdmins.add(adminId)) {
-
-                continue;
-            }
-
-            notificationService.createNotification(
-
-                adminId,
-
-                organizer.getId(),
-
-                "New Meeting Scheduled",
-
-                "Super Admin scheduled a meeting: "
-                    + saved.getTitle()
-
-                    + "\nDate: "
-                    + saved.getDate()
-
-                    + "\nFrom: "
-                    + saved.getStartTime()
-
-                    + "\nTo: "
-                    + saved.getEndTime()
-
-                    + " IST",
-
-                "MEETING",
-
-                saved.getId(),
-
-                "/meetings"
-            );
-        }
-    }
-
-    // EXISTING MEETING RESPONSE
-
-    return toResponse(saved);
-}
-
-    // ==========================================
-    // GET MEETINGS BY LOGGED-IN ROLE
-    // ==========================================
-
-    @Transactional(readOnly = true)
-    public List<Map<String, Object>> getMeetings(
-        String email
-    ) {
-
-        User user = getUser(email);
-
-        List<Meeting> meetings;
-
-        if ("superadmin".equalsIgnoreCase(
-                user.getRole()
-        )) {
-
-            meetings = meetingRepository
-
-                .findAllByOrderByDateAscStartTimeAsc();
-
-        } else if ("admin".equalsIgnoreCase(
-                user.getRole()
-        )) {
-
-            meetings = meetingRepository
-
-                .findParticipantMeetings(
-
-                    "ADMIN",
-
-                    user.getId()
-                );
-
-        } else {
-
-            throw new ResponseStatusException(
-
-                HttpStatus.FORBIDDEN,
-
-                "Meeting access denied"
-            );
-        }
-
-        return meetings.stream()
-
-            .map(this::toResponse)
-
-            .toList();
-    }
-
-    // ==========================================
-    // EDIT MEETING
-    // ==========================================
-
-    @Transactional
-    public Map<String, Object> updateMeeting(
-
-        Long id,
-
-        MeetingRequest request,
-
-        String email
-
-    ) {
-
-        requireSuperAdmin(email);
-
-        validate(request);
-
-        Meeting meeting = meetingRepository
-
-            .findById(id)
-
-            .orElseThrow(() ->
-
-                new IllegalArgumentException(
-                    "Meeting not found"
-                )
-            );
-
-        if (!"UPCOMING".equals(
-                getStatus(meeting)
-        )) {
-
-            throw new IllegalArgumentException(
-                "Only upcoming meetings can be edited"
-            );
-        }
-
-        if (
-
-            request.version() == null
-
-            || !request.version().equals(
-                meeting.getVersion()
-            )
-
-        ) {
-
-            throw new IllegalArgumentException(
-                "Meeting was updated. Refresh and try again."
-            );
-        }
-
-        List<MeetingParticipant> selected =
-            prepareParticipants(request);
-
-        applyDetails(meeting, request);
-
-        // Remove participants who are no longer selected
-
-        Set<String> selectedKeys = new HashSet<>();
-
-        for (var p : selected) {
-
-            selectedKeys.add(
-                p.getParticipantType()
-                    + ":" + p.getParticipantId()
-            );
-        }
-
-        meeting.getParticipants().removeIf(p ->
-
-            !selectedKeys.contains(
-                p.getParticipantType()
-                    + ":" + p.getParticipantId()
-            )
-        );
-
-        // Add newly selected participants only
-
-        Set<String> existingKeys = new HashSet<>();
-
-        for (var p : meeting.getParticipants()) {
-
-            existingKeys.add(
-                p.getParticipantType()
-                    + ":" + p.getParticipantId()
-            );
-        }
-
-        for (var p : selected) {
-
-            String key = p.getParticipantType()
-                + ":" + p.getParticipantId();
-
-            if (existingKeys.add(key)) {
-
-                meeting.addParticipant(p);
-            }
-        }
-
-        return toResponse(
-
-            meetingRepository.saveAndFlush(meeting)
-        );
-    }
-
-    // ==========================================
-    // MARK MEETING COMPLETED
-    // ==========================================
-
-    @Transactional
-    public Map<String, Object> completeMeeting(
-
-        Long id,
-
-        String email
-
-    ) {
-
-        requireSuperAdmin(email);
-
-        Meeting meeting = meetingRepository
-
-            .findById(id)
-
-            .orElseThrow(() ->
-
-                new IllegalArgumentException(
-                    "Meeting not found"
-                )
-            );
-
-        if ("UPCOMING".equals(getStatus(meeting))) {
-
-            throw new IllegalArgumentException(
-                "Meeting has not started yet"
-            );
-        }
-
-        if (meeting.getCompletedAt() == null) {
-
-            meeting.setCompletedAt(
-                Instant.now()
-            );
-        }
-
-        return toResponse(
-
-            meetingRepository.saveAndFlush(meeting)
-        );
-    }
+ private final MeetingRepository meetings;
+ private final UserRepository users;
+ private final EmployeeRepository employees;
+ private final NotificationService notifications;
+ private final CalendarService calendar;
+ private final MeetingRevisionRepository revisions;
+ private final ObjectMapper json;
+ private final MeetingAttachmentRepository attachments;
+ private final MeetingActionItemRepository actions;
+ private final TaskService tasks;
+ private final UrgentTaskRepository taskRecords;
+ public MeetingService(MeetingRepository meetings,UserRepository users,EmployeeRepository employees,NotificationService notifications,CalendarService calendar,MeetingRevisionRepository revisions,ObjectMapper json,MeetingAttachmentRepository attachments,MeetingActionItemRepository actions,TaskService tasks,UrgentTaskRepository taskRecords){this.meetings=meetings;this.users=users;this.employees=employees;this.notifications=notifications;this.calendar=calendar;this.revisions=revisions;this.json=json;this.attachments=attachments;this.actions=actions;this.tasks=tasks;this.taskRecords=taskRecords;}
+ static LocalDateTime now(){return LocalDateTime.now(ZoneId.of("Asia/Kolkata"));}
+ static ResponseStatusException fail(HttpStatus s,String m){return new ResponseStatusException(s,m);}
+ static void check(boolean b,String m){if(!b)throw fail(HttpStatus.BAD_REQUEST,m);}
+ static String text(String s,int max){String v=s==null?"":s.trim();check(v.length()<=max,"Text exceeds "+max+" characters");return v;}
+ private static String choice(String s,String fallback,Set<String> allowed){String v=s==null?fallback:s;check(allowed.contains(v),"Invalid option");return v;}
+ private static Account account(User u){return new Account("USER",u.getId(),u.getName(),null,AnnouncementRules.normalizeRole(u.getRole()),null);}
+ private static Account account(Employee e){return new Account("EMPLOYEE",e.getId(),e.getName(),e.getEmployeeId(),AnnouncementRules.normalizeRole(e.getRole()),e.getDeptId());}
+ private static boolean eligible(User u){return u.isActive()&&account(u).admin();}
+ private static boolean eligible(Employee e){return e.isActive()&&"APPROVED".equalsIgnoreCase(e.getRegStatus())&&e.getDeptId()!=null&&e.getDeptId()>0&&Set.of("HOD","TEAM_LEADER","EMPLOYEE").contains(account(e).role());}
+ Account actor(String p){if(p==null)throw fail(HttpStatus.UNAUTHORIZED,"Login required");if(p.startsWith("emp:"))return employees.findById(Long.valueOf(p.substring(4))).filter(MeetingService::eligible).map(MeetingService::account).orElseThrow(()->fail(HttpStatus.FORBIDDEN,"Account unavailable"));return users.findByEmailIgnoreCase(p).filter(MeetingService::eligible).map(MeetingService::account).orElseThrow(()->fail(HttpStatus.FORBIDDEN,"Account unavailable"));}
+ List<Account> accounts(){List<Account> a=new ArrayList<>();users.findAll().stream().filter(MeetingService::eligible).map(MeetingService::account).forEach(a::add);employees.findAll().stream().filter(MeetingService::eligible).map(MeetingService::account).forEach(a::add);return a;}
+ Account organizer(String p){Account a=actor(p);if(!MeetingRules.organizer(a))throw fail(HttpStatus.FORBIDDEN,"Meeting scheduling not permitted");return a;}
+ private static String owner(Meeting m){return (m.organizerType==null?"USER":m.organizerType)+":"+m.getCreatedById();}
+ private static String key(MeetingParticipant p){return MeetingRules.key(p.getParticipantType(),p.getParticipantId());}
+ private static String state(Meeting m){return m.lifecycle!=null?m.lifecycle:m.getCompletedAt()!=null?"COMPLETED":"SCHEDULED";}
+ private static LocalDateTime start(Meeting m){return LocalDateTime.of(m.getDate(),m.getStartTime());}
+ private static LocalDateTime end(Meeting m){return LocalDateTime.of(m.getDate(),m.getEndTime());}
+ private static boolean active(MeetingParticipant p){return !Boolean.TRUE.equals(p.withdrawn);}
+ private boolean validMember(Meeting m,MeetingParticipant p,Account a){if(!active(p)||!key(p).equals(a.key()))return false;if(a.type().equals("EMPLOYEE")&&p.getDeptId()!=null&&!Objects.equals(p.getDeptId(),a.departmentId()))return false;return m.organizerDepartment==null||Objects.equals(m.organizerDepartment,a.departmentId());}
+ private Optional<MeetingParticipant> member(Meeting m,Account a){return m.getParticipants().stream().filter(p->validMember(m,p,a)).findFirst();}
+ private boolean manages(Meeting m,Account a){return owner(m).equals(a.key())&&MeetingRules.organizer(a)&&(m.organizerDepartment==null||Objects.equals(m.organizerDepartment,a.departmentId()))||a.admin()&&!Boolean.TRUE.equals(m.confidential);}
+ private boolean visible(Meeting m,Account a){return manages(m,a)||!state(m).equals("DRAFT")&&(member(m,a).isPresent()||a.role().equals("TEAM_LEADER")&&owner(m).equals(a.key())&&Objects.equals(m.organizerDepartment,a.departmentId()));}
+ private Meeting find(Long id,boolean lock){return (lock?meetings.lock(id):meetings.findById(id)).orElseThrow(()->fail(HttpStatus.NOT_FOUND,"Meeting not found"));}
+ private void requireManage(Meeting m,Account a){if(!manages(m,a))throw fail(HttpStatus.FORBIDDEN,"Meeting management not permitted");}
+ private static <T> Set<T> set(List<T> l){if(l==null)return Set.of();check(l.size()<=10000&&l.stream().noneMatch(Objects::isNull),"Invalid selection");return new HashSet<>(l);}
+ private List<Account> resolve(Account a,MeetingRequest r){
+  if(!MeetingRules.organizer(a))throw fail(HttpStatus.FORBIDDEN,"Original organizer no longer has meeting scheduling permission");
+  check(r!=null&&r.audience()!=null&&AnnouncementRules.AUDIENCES.contains(r.audience()),"Explicitly select an audience");String mode=r.audience();
+  if(!a.admin()&&Set.of("ALL","EMPLOYEES","DEPARTMENTS").contains(mode))throw fail(HttpStatus.FORBIDDEN,"Audience outside your scope");
+  Set<Long> deps=set(r.departmentIds());Set<String> roles=set(r.roles()),keys=set(r.individualKeys());
+  check(AnnouncementRules.ROLES.containsAll(roles),"Invalid roles");check(!mode.equals("DEPARTMENT")||deps.size()==1,"Select one department");check(!mode.equals("DEPARTMENTS")||!deps.isEmpty(),"Select departments");check(!mode.equals("ROLES")||!roles.isEmpty(),"Select roles");check(!mode.equals("INDIVIDUALS")||!keys.isEmpty(),"Select individuals");
+  if(!a.admin()&&roles.stream().anyMatch(role->!Set.of("TEAM_LEADER","EMPLOYEE").contains(role)))throw fail(HttpStatus.FORBIDDEN,"Role outside your scope");
+  if(!a.admin()&&deps.stream().anyMatch(d->!Objects.equals(d,a.departmentId())))throw fail(HttpStatus.FORBIDDEN,"Department outside your scope");
+  Audience audience=new Audience(mode,deps,roles,keys);List<Account> result=accounts().stream().filter(x->MeetingRules.invite(a,x)&&audience.matches(x)).toList();
+  if(mode.equals("INDIVIDUALS")&&!result.stream().map(Account::key).collect(Collectors.toSet()).equals(keys))throw fail(HttpStatus.FORBIDDEN,"Invalid or unauthorized participant");return result;
+ }
+ @Transactional(readOnly=true) public Map<String,Object> getAvailableParticipants(String p,Long meetingId){Account current=organizer(p);Account a=meetingId==null?current:directoryOrganizer(current,meetingId);List<Account> list=accounts().stream().filter(b->MeetingRules.invite(a,b)).toList();return Map.of("accounts",list,"departments",list.stream().map(Account::departmentId).filter(Objects::nonNull).distinct().sorted().toList(),"actor",a);}
+ private Account directoryOrganizer(Account current,Long id){Meeting m=find(id,false);requireManage(m,current);return accounts().stream().filter(x->x.key().equals(owner(m))).findFirst().orElseThrow(()->fail(HttpStatus.CONFLICT,"Original organizer unavailable"));}
+ private List<String> conflicts(Account a,List<Account> selected,MeetingRequest r,Long exclude,String principal){List<String> out=new ArrayList<>();if(r.date()==null||r.startTime()==null||r.endTime()==null)return out;Set<String> keys=selected.stream().map(Account::key).collect(Collectors.toSet());keys.add(a.key());long count=meetings.findByDateBetweenOrderByDateAscStartTimeAsc(r.date(),r.date()).stream().filter(m->!Objects.equals(exclude,m.getId())&&Set.of("SCHEDULED","IN_PROGRESS").contains(state(m))&&MeetingRules.overlap(r.startTime(),r.endTime(),m.getStartTime(),m.getEndTime())&&(keys.contains(owner(m))||m.getParticipants().stream().anyMatch(x->active(x)&&keys.contains(key(x))))).count();if(count>0)out.add(count+" overlapping meeting(s) for the organizer or invitees");String day=calendar.workingDays(principal,r.date(),r.date()).get(r.date());if(day!=null&&!Set.of("WORKING_DAY","SPECIAL_WORKING_DAY").contains(day))out.add("Company calendar: "+day);return out;}
+ @Transactional(readOnly=true) public Map<String,Object> preview(String p,MeetingRequest r,Long exclude){Account a=organizer(p);if(exclude!=null)a=directoryOrganizer(a,exclude);List<Account> list=resolve(a,r);return Map.of("count",list.size(),"accounts",list,"warnings",conflicts(a,list,r,exclude,p));}
+ private void apply(Meeting m,MeetingRequest r,boolean draft){check(r.date()!=null&&r.startTime()!=null&&r.endTime()!=null&&r.endTime().isAfter(r.startTime()),"Valid date and time range required");if(!draft)check(LocalDateTime.of(r.date(),r.startTime()).isAfter(now()),"Start must be in the future");String title=text(r.title(),200);check(!title.isBlank(),"Title required");m.setTitle(title);m.setDate(r.date());m.setStartTime(r.startTime());m.setEndTime(r.endTime());m.setDescription(text(r.description(),3000));m.agenda=text(r.agenda(),3000);m.meetingType=text(r.meetingType(),80);m.mode=choice(r.mode(),"IN_PERSON",Set.of("IN_PERSON","ONLINE","HYBRID"));m.location=text(r.location(),255);m.platform=text(r.platform(),80);m.joinLink=text(r.joinLink(),2000);if(!draft){if(!m.mode.equals("ONLINE"))check(!m.location.isBlank(),"Physical location required");if(!m.mode.equals("IN_PERSON"))check(!m.platform.isBlank()&&MeetingRules.https(m.joinLink),"Platform and valid HTTPS joining link required");}if(m.mode.equals("IN_PERSON"))m.joinLink="";if(m.mode.equals("ONLINE"))m.location="";m.priority=choice(r.priority(),"NORMAL",Set.of("NORMAL","IMPORTANT","URGENT"));m.confidential=Boolean.TRUE.equals(r.confidential());m.rsvpRequired=!Boolean.FALSE.equals(r.rsvpRequired());m.rsvpDeadline=r.rsvpDeadline();check(m.rsvpDeadline==null||!m.rsvpDeadline.isAfter(start(m)),"RSVP deadline must precede start");m.reminderMinutes=r.reminderMinutes()==null?15:r.reminderMinutes();check(Set.of(-1,0,5,15,30,60,1440).contains(m.reminderMinutes),"Invalid reminder");}
+ private static MeetingParticipant participant(Account a){MeetingParticipant p=new MeetingParticipant();p.setParticipantId(a.id());p.setParticipantType(a.type());p.setName(a.name());p.setEmail("");p.setDeptId(a.departmentId());p.rsvp="PENDING";p.attendance="NOT_RECORDED";p.withdrawn=false;return p;}
+ private void send(Meeting m,MeetingParticipant p,Account a,String event){String type=key(p).startsWith("USER:")?"USER":"EMPLOYEE";if(a!=null&&key(p).equals(a.key()))return;notifications.notifyRecipient(type,p.getParticipantId(),a!=null&&a.type().equals("USER")?a.id():null,event,Boolean.TRUE.equals(m.confidential)||event.contains("withdrawn")?"Open Meetings for details.":m.getTitle()+" · "+m.getDate()+" "+m.getStartTime()+" IST","MEETING",m.getId());}
+ private String snapshot(Meeting m,Account a){try{return json.writeValueAsString(view(m,a));}catch(Exception ex){throw new IllegalStateException("Meeting audit serialization failed",ex);}}
+ private void audit(Meeting m,Account a,String action,String before){MeetingRevision h=new MeetingRevision();h.meetingId=m.getId();h.actorKey=a.key();h.action=action;h.occurredAt=Instant.now();h.beforeValue=before;h.afterValue=snapshot(m,a);revisions.save(h);}
+ private void confirm(Account a,List<Account> list,MeetingRequest r,Long exclude,String p){check(!list.isEmpty(),"Select at least one eligible participant");check(conflicts(a,list,r,exclude,p).isEmpty()||Boolean.TRUE.equals(r.confirmConflicts()),"Review and confirm scheduling warnings");}
+ @Transactional public Map<String,Object> createMeeting(MeetingRequest r,String principal){return create(r,principal,false,null,null);}
+ @Transactional public Map<String,Object> createFromRequest(MeetingRequest r,String principal){return create(r,principal,true,null,null);}
+ private Map<String,Object> create(MeetingRequest r,String principal,boolean conversion,String seriesKey,Integer occurrence){Account a=organizer(principal);check(r!=null,"Meeting details required");String request=text(r.requestKey(),70);check(!request.isBlank(),"Request key required");String scoped=a.key()+":"+(conversion?"R:":seriesKey!=null?"S:":"M:")+request;Optional<Meeting> old=meetings.findByRequestKey(scoped);if(old.isPresent())return view(old.get(),a);boolean draft=Boolean.TRUE.equals(r.draft());List<Account> list=resolve(a,r);Meeting m=new Meeting();m.organizerType=a.type();m.organizerRole=a.role();m.organizerDepartment=a.departmentId();m.setCreatedById(a.id());m.setCreatedBy(a.name());m.lifecycle=draft?"DRAFT":"SCHEDULED";m.revision=1;m.requestKey=scoped;m.seriesKey=seriesKey;m.occurrenceNumber=occurrence;apply(m,r,draft);if(!draft)confirm(a,list,r,null,principal);for(Account b:list)m.addParticipant(participant(b));meetings.saveAndFlush(m);audit(m,a,"CREATE",null);if(!draft)for(MeetingParticipant b:m.getParticipants())send(m,b,a,"Meeting invitation");return view(m,a);}
+ public record SeriesRequest(MeetingRequest meeting,String repeat,int count){}
+ private MeetingRequest occurrence(MeetingRequest r,LocalDate day,String key){LocalDateTime deadline=r.rsvpDeadline()==null?null:r.rsvpDeadline().plusDays(java.time.temporal.ChronoUnit.DAYS.between(r.date(),day));return new MeetingRequest(r.title(),day,r.startTime(),r.endTime(),r.description(),r.participants(),null,r.audience(),r.departmentIds(),r.roles(),r.individualKeys(),r.meetingType(),r.mode(),r.location(),r.platform(),r.joinLink(),r.agenda(),r.priority(),r.confidential(),r.rsvpRequired(),deadline,r.reminderMinutes(),false,key,r.confirmConflicts());}
+ @Transactional(readOnly=true) public Map<String,Object> previewSeries(String p,SeriesRequest s){Account a=organizer(p);check(s!=null&&s.meeting()!=null,"Series details required");MeetingRequest r=s.meeting();List<LocalDate> dates=MeetingRules.recurrence(r.date(),s.repeat(),s.count());List<Account> people=resolve(a,r);List<String> warnings=new ArrayList<>();for(LocalDate d:dates)for(String w:conflicts(a,people,occurrence(r,d,r.requestKey()),null,p))warnings.add(d+": "+w);return Map.of("count",people.size(),"accounts",people,"warnings",warnings,"occurrences",dates);}
+ @Transactional public List<Map<String,Object>> createSeries(String p,SeriesRequest s){Account a=organizer(p);check(s!=null&&s.meeting()!=null,"Series details required");MeetingRequest r=s.meeting();String k=text(r.requestKey(),55);check(!k.isBlank()&&!Boolean.TRUE.equals(r.draft()),"Series must be scheduled directly");String series=a.key()+":SERIES:"+k;List<Meeting> existing=meetings.findBySeriesKeyOrderByOccurrenceNumberAsc(series);if(!existing.isEmpty())return existing.stream().map(m->view(m,a)).toList();List<LocalDate> dates=MeetingRules.recurrence(r.date(),s.repeat(),s.count());List<Map<String,Object>> result=new ArrayList<>();for(int i=0;i<dates.size();i++){MeetingRequest item=occurrence(r,dates.get(i),k+"-"+(i+1));result.add(create(item,p,false,series,i+1));}return result;}
+ @Transactional public Map<String,Object> updateMeeting(Long id,MeetingRequest r,String principal){Account a=organizer(principal);Meeting m=find(id,true);requireManage(m,a);check(Set.of("DRAFT","SCHEDULED").contains(state(m)),"Only drafts and scheduled meetings can be edited");check(r!=null&&Objects.equals(r.version(),m.getVersion()),"Meeting changed; reload first");boolean wasDraft=state(m).equals("DRAFT"),draft=Boolean.TRUE.equals(r.draft());check(wasDraft||!draft,"Scheduled meeting cannot become a draft");Account original=accounts().stream().filter(x->x.key().equals(owner(m))).findFirst().orElseThrow(()->fail(HttpStatus.CONFLICT,"Original organizer is unavailable"));List<Account> list=resolve(original,r);check(wasDraft||Boolean.TRUE.equals(m.confidential)==Boolean.TRUE.equals(r.confidential()),"Confidentiality cannot be changed after publication");check(m.organizerDepartment==null||Objects.equals(m.organizerDepartment,original.departmentId()),"Original organizer department changed");String before=snapshot(m,a);LocalDateTime priorStart=start(m),priorEnd=end(m);String priorMode=m.mode,priorLocation=m.location,priorLink=m.joinLink,priorPlatform=m.platform;apply(m,r,draft);if(!draft)confirm(original,list,r,id,principal);boolean moved=!priorStart.equals(start(m))||!priorEnd.equals(end(m));boolean logisticsChanged=!Objects.equals(priorMode,m.mode)||!Objects.equals(priorLocation,m.location)||!Objects.equals(priorLink,m.joinLink)||!Objects.equals(priorPlatform,m.platform);m.lifecycle=draft?"DRAFT":"SCHEDULED";m.revision=Optional.ofNullable(m.revision).orElse(0)+1;Map<String,Account> chosen=list.stream().collect(Collectors.toMap(Account::key,x->x));for(MeetingParticipant b:m.getParticipants()){Account target=chosen.remove(key(b));if(target==null){if(active(b)&&!wasDraft)send(m,b,a,"Meeting invitation withdrawn");b.withdrawn=true;}else{boolean added=!active(b);b.withdrawn=false;b.setDeptId(target.departmentId());if(moved||added){b.rsvp="PENDING";b.respondedAt=null;b.declineReason=null;}if(!draft&&(wasDraft||added||moved)){b.remindedRevision=null;send(m,b,a,wasDraft||added?"Meeting invitation":"Meeting rescheduled");}else if(!draft){if(logisticsChanged)send(m,b,a,"Meeting updated");if(Objects.equals(b.remindedRevision,m.revision-1))b.remindedRevision=m.revision;}}}for(Account b:chosen.values()){MeetingParticipant row=participant(b);m.addParticipant(row);if(!draft)send(m,row,a,"Meeting invitation");}meetings.saveAndFlush(m);audit(m,a,"UPDATE",before);return view(m,a);}
+ @Transactional(readOnly=true) public List<Map<String,Object>> getMeetings(String p,LocalDate from,LocalDate to){Account a=actor(p);if(from==null)from=now().toLocalDate().minusYears(1);if(to==null)to=now().toLocalDate().plusYears(1);check(!to.isBefore(from)&&java.time.temporal.ChronoUnit.DAYS.between(from,to)<=1100,"Invalid meeting date range");return meetings.findByDateBetweenOrderByDateAscStartTimeAsc(from,to).stream().filter(m->visible(m,a)||a.admin()&&Boolean.TRUE.equals(m.confidential)&&!state(m).equals("DRAFT")).map(m->visible(m,a)?view(m,a):metadata(m)).toList();}
+ @Transactional(readOnly=true) public Map<String,Object> detail(String p,Long id){Account a=actor(p);Meeting m=find(id,false);if(!visible(m,a))throw fail(HttpStatus.NOT_FOUND,"Meeting not found");return view(m,a);}
+ @Transactional public Map<String,Object> respond(String p,Long id,String response,String reason){Account a=actor(p);Meeting m=find(id,true);MeetingParticipant b=member(m,a).orElseThrow(()->fail(HttpStatus.FORBIDDEN,"Not an invited participant"));check(!Boolean.FALSE.equals(m.rsvpRequired)&&state(m).equals("SCHEDULED")&&now().isBefore(start(m))&&(m.rsvpDeadline==null||now().isBefore(m.rsvpDeadline)),"RSVP is closed");b.rsvp=choice(response,"",Set.of("ACCEPTED","DECLINED","TENTATIVE"));b.declineReason=b.rsvp.equals("DECLINED")?text(reason,500):null;b.respondedAt=Instant.now();return view(m,a);}
+ @Transactional public Map<String,Object> transition(String p,Long id,String action,String reason){Account a=organizer(p);Meeting m=find(id,true);requireManage(m,a);String prior=state(m);String before=snapshot(m,a);switch(action){case "start"->{check(prior.equals("SCHEDULED")&&!now().isBefore(start(m)),"Meeting has not started or is closed");m.lifecycle="IN_PROGRESS";m.startedAt=Instant.now();}case "complete"->{check(prior.equals("IN_PROGRESS")||prior.equals("SCHEDULED")&&!now().isBefore(end(m)),"Meeting cannot be completed yet");m.lifecycle="COMPLETED";m.setCompletedAt(Instant.now());}case "cancel"->{check(Set.of("DRAFT","SCHEDULED","IN_PROGRESS").contains(prior),"Meeting already closed");m.lifecycle="CANCELLED";m.cancelledAt=Instant.now();m.cancelledBy=a.key();m.cancellationReason=text(reason,1000);if(!prior.equals("DRAFT")){for(MeetingParticipant b:m.getParticipants())if(active(b))send(m,b,a,"Meeting cancelled");}else{for(MeetingParticipant b:m.getParticipants())b.withdrawn=true;}}default->throw fail(HttpStatus.BAD_REQUEST,"Invalid transition");}meetings.saveAndFlush(m);audit(m,a,action.toUpperCase(Locale.ROOT),before);return view(m,a);}
+ @Transactional public Map<String,Object> attendance(String p,Long id,String participantKey,String attendance,String remarks){Account a=organizer(p);Meeting m=find(id,true);requireManage(m,a);check(Set.of("IN_PROGRESS","COMPLETED").contains(state(m)),"Meeting attendance is not open");MeetingParticipant b=m.getParticipants().stream().filter(x->active(x)&&key(x).equals(participantKey)).findFirst().orElseThrow(()->fail(HttpStatus.NOT_FOUND,"Participant not found"));String before=snapshot(m,a);b.attendance=choice(attendance,"",Set.of("PRESENT","ABSENT","EXCUSED","LATE","NOT_RECORDED"));b.attendanceRemarks=text(remarks,500);audit(m,a,"ATTENDANCE",before);return view(m,a);}
+ @Transactional public Map<String,Object> minutes(String p,Long id,String content,boolean publish){Account a=organizer(p);Meeting m=find(id,true);requireManage(m,a);check(state(m).equals("COMPLETED"),"Complete meeting before recording minutes");String before=snapshot(m,a);m.minutesDraft=text(content,10000);if(publish){check(!m.minutesDraft.isBlank(),"Minutes required");if(!Objects.equals(m.minutesPublished,m.minutesDraft)){m.minutesPublished=m.minutesDraft;m.minutesPublishedAt=Instant.now();for(MeetingParticipant b:m.getParticipants())if(active(b))send(m,b,a,"Meeting minutes published");}}audit(m,a,publish?"PUBLISH_MINUTES":"SAVE_MINUTES",before);return view(m,a);}
+ @Transactional(readOnly=true) public List<MeetingRevision> history(String p,Long id){Account a=actor(p);requireManage(find(id,false),a);return revisions.findByMeetingIdOrderByIdDesc(id);}
+ @Transactional(readOnly=true) public List<Long> due(){LocalDate d=now().toLocalDate();return meetings.findByDateBetweenOrderByDateAscStartTimeAsc(d,d.plusDays(1)).stream().filter(m->state(m).equals("SCHEDULED")&&m.reminderMinutes!=null&&m.reminderMinutes>=0&&!now().isBefore(start(m).minusMinutes(m.reminderMinutes))&&now().isBefore(end(m))).map(Meeting::getId).toList();}
+ @Transactional public void remind(Long id){Meeting m=find(id,true);if(!state(m).equals("SCHEDULED")||m.reminderMinutes==null||m.reminderMinutes<0||now().isBefore(start(m).minusMinutes(m.reminderMinutes))||!now().isBefore(end(m)))return;Map<String,Account> eligible=accounts().stream().collect(Collectors.toMap(Account::key,x->x));for(MeetingParticipant b:m.getParticipants()){Account a=eligible.get(key(b));if(a!=null&&validMember(m,b,a)&&!"DECLINED".equals(b.rsvp)&&!Objects.equals(b.remindedRevision,m.revision)){send(m,b,null,"Meeting reminder");b.remindedRevision=m.revision;}}}
+ @Transactional(readOnly=true) public List<MeetingAttachmentRepository.Metadata> attachments(String p,Long id){Account a=actor(p);Meeting m=find(id,false);if(!visible(m,a))throw fail(HttpStatus.NOT_FOUND,"Meeting not found");return attachments.metadata(id);}
+ @Transactional public List<MeetingAttachmentRepository.Metadata> upload(String p,Long id,MultipartFile file){Account a=organizer(p);Meeting m=find(id,true);requireManage(m,a);check(Set.of("DRAFT","SCHEDULED","IN_PROGRESS","COMPLETED").contains(state(m)),"Meeting is closed");List<MeetingAttachmentRepository.Metadata> existing=attachments.metadata(id);check(file!=null&&!file.isEmpty()&&file.getSize()<=10L*1024*1024&&existing.size()<5&&existing.stream().mapToLong(MeetingAttachmentRepository.Metadata::getFileSize).sum()+file.getSize()<=50L*1024*1024,"Maximum five attachments, 10 MB each / 50 MB total");try{MeetingAttachment f=new MeetingAttachment();f.meetingId=id;f.fileName=EvidenceRules.fileName(file.getOriginalFilename());f.fileData=file.getBytes();f.fileSize=f.fileData.length;f.contentType=MeetingFileRules.check(f.fileName,f.fileData);attachments.saveAndFlush(f);audit(m,a,"ADD_ATTACHMENT",null);return attachments.metadata(id);}catch(IOException e){throw fail(HttpStatus.BAD_REQUEST,"Could not read file");}}
+ @Transactional public List<MeetingAttachmentRepository.Metadata> removeAttachment(String p,Long id,Long fileId){Account a=organizer(p);Meeting m=find(id,true);requireManage(m,a);check(state(m).equals("DRAFT"),"Only draft attachments can be removed");MeetingAttachment f=attachments.findByIdAndMeetingId(fileId,id).orElseThrow(()->fail(HttpStatus.NOT_FOUND,"Attachment not found"));attachments.delete(f);attachments.flush();audit(m,a,"REMOVE_ATTACHMENT",null);return attachments.metadata(id);}
+ @Transactional(readOnly=true) public MeetingAttachment download(String p,Long id,Long fileId){Account a=actor(p);Meeting m=find(id,false);if(!visible(m,a))throw fail(HttpStatus.NOT_FOUND,"Meeting not found");return attachments.findByIdAndMeetingId(fileId,id).orElseThrow(()->fail(HttpStatus.NOT_FOUND,"Attachment not found"));}
+ public record ActionRequest(String title,String description,String assigneeKey,String priority,LocalDate dueDate,String requestKey){}
+ private static TaskPolicy.Person person(Account a){int rank=switch(a.role()){case "SUPERADMIN"->5;case "ADMIN"->4;case "HOD"->3;case "TEAM_LEADER"->2;default->1;};return new TaskPolicy.Person(a.type().equals("EMPLOYEE"),a.id(),rank,a.departmentId());}
+ private Account target(Meeting m,Account a,String key){Account b=accounts().stream().filter(x->x.key().equals(key)).findFirst().orElseThrow(()->fail(HttpStatus.FORBIDDEN,"Assignee unavailable"));if(member(m,b).isEmpty()||!TaskPolicy.mayAssign(person(a),person(b)))throw fail(HttpStatus.FORBIDDEN,"Task assignment not permitted");return b;}
+ @Transactional public List<Map<String,Object>> addAction(String p,Long id,ActionRequest r){Account a=organizer(p);Meeting m=find(id,true);requireManage(m,a);check(Set.of("IN_PROGRESS","COMPLETED").contains(state(m)),"Meeting must be in progress or completed");check(r!=null,"Action details required");Account b=target(m,a,r.assigneeKey());String k=text(r.requestKey(),70);check(!k.isBlank(),"Action request key required");String scoped=id+":"+a.key()+":"+k;var old=actions.findByRequestKey(scoped);if(old.isPresent())return actionViews(m,a);MeetingActionItem item=new MeetingActionItem();item.meetingId=id;item.title=text(r.title(),200);item.description=text(r.description(),3000);check(!item.title.isBlank()&&!item.description.isBlank()&&r.dueDate()!=null&&!r.dueDate().isBefore(now().toLocalDate()),"Title, description and future due date required");item.assigneeKey=b.key();item.priority=choice(r.priority(),"HIGH",Set.of("HIGH","URGENT"));item.dueDate=r.dueDate();item.requestKey=scoped;item.creatorKey=a.key();item.createdAt=Instant.now();actions.saveAndFlush(item);audit(m,a,"ADD_ACTION_ITEM",null);return actionViews(m,a);}
+ @Transactional public List<Map<String,Object>> convertAction(String p,Long id,Long actionId){Account a=organizer(p);Meeting m=find(id,true);requireManage(m,a);MeetingActionItem item=actions.findByIdAndMeetingId(actionId,id).orElseThrow(()->fail(HttpStatus.NOT_FOUND,"Action item not found"));Account b=target(m,a,item.assigneeKey);if(item.taskId==null){Map<String,Object> task=tasks.createTask(p,new TaskRequest(item.title,item.description,b.id(),b.type(),item.priority,item.dueDate),List.of());item.taskId=((Number)task.get("id")).longValue();actions.saveAndFlush(item);audit(m,a,"ACTION_TASK_CREATED",null);}return actionViews(m,a);}
+ private List<Map<String,Object>> actionViews(Meeting m,Account a){boolean manage=manages(m,a);return actions.findByMeetingIdOrderByIdAsc(m.getId()).stream().filter(x->manage||a.key().equals(x.assigneeKey)).map(x->{Map<String,Object> v=new LinkedHashMap<>();v.put("id",x.id);v.put("title",x.title);v.put("description",x.description);v.put("assigneeKey",x.assigneeKey);v.put("dueDate",x.dueDate);v.put("priority",x.priority);v.put("taskId",x.taskId);if(x.taskId!=null)v.put("taskStatus",taskRecords.findById(x.taskId).map(t->t.status).orElse("UNAVAILABLE"));return v;}).toList();}
+ @Transactional(readOnly=true) public List<Map<String,Object>> actionItems(String p,Long id){Account a=actor(p);Meeting m=find(id,false);if(!visible(m,a))throw fail(HttpStatus.NOT_FOUND,"Meeting not found");return actionViews(m,a);}
+ @Transactional(readOnly=true) public byte[] report(String p,LocalDate from,LocalDate to,String format){check(Set.of("pdf","xlsx").contains(format),"Invalid report format");check(from!=null&&to!=null,"Select a report period");List<Map<String,Object>> data=getMeetings(p,from,to);List<List<String>> rows=data.stream().filter(m->!"DRAFT".equals(m.get("status"))).map(m->List.of(String.valueOf(m.get("date")),String.valueOf(m.get("startTime")),String.valueOf(m.get("endTime")),String.valueOf(m.get("by")),String.valueOf(m.get("status")),String.valueOf(m.getOrDefault("myRsvp","—")),String.valueOf(m.getOrDefault("myAttendance","—")))).toList();ReportFiles.Snapshot snapshot=new ReportFiles.Snapshot("Meeting participation and schedule",List.of(List.of("Period",from+" to "+to),List.of("Total visible meetings",String.valueOf(rows.size()))),List.of("Date","Start IST","End IST","Organizer","Status","My RSVP","My attendance"),rows);return format.equals("pdf")?ReportFiles.pdf(snapshot):ReportFiles.xlsx(snapshot);}
+ private Map<String,Object> metadata(Meeting m){Map<String,Object> v=new LinkedHashMap<>();v.put("id",m.getId());v.put("title","Private meeting");v.put("date",m.getDate());v.put("startTime",m.getStartTime());v.put("endTime",m.getEndTime());v.put("time",m.getStartTime());v.put("by",m.getCreatedBy());v.put("status",state(m));v.put("confidential",true);v.put("restricted",true);v.put("manage",false);v.put("pendingClosure",state(m).equals("SCHEDULED")&&!now().isBefore(end(m)));return v;}
+ private Map<String,Object> view(Meeting m,Account a){boolean manage=manages(m,a);Map<String,Object> v=new LinkedHashMap<>();v.put("id",m.getId());v.put("title",m.getTitle());v.put("date",m.getDate());v.put("startTime",m.getStartTime());v.put("endTime",m.getEndTime());v.put("time",m.getStartTime());v.put("by",m.getCreatedBy());v.put("description",m.getDescription());v.put("agenda",m.agenda);v.put("mode",m.mode);v.put("meetingType",m.meetingType);v.put("location",m.location);v.put("platform",m.platform);v.put("joinLink",Set.of("SCHEDULED","IN_PROGRESS").contains(state(m))?m.joinLink:manage&&state(m).equals("DRAFT")?m.joinLink:null);v.put("priority",m.priority);v.put("confidential",Boolean.TRUE.equals(m.confidential));v.put("rsvpRequired",m.rsvpRequired);v.put("rsvpDeadline",m.rsvpDeadline);v.put("reminderMinutes",m.reminderMinutes);v.put("status",state(m));v.put("pendingClosure",state(m).equals("SCHEDULED")&&!now().isBefore(end(m)));v.put("version",m.getVersion());v.put("seriesKey",m.seriesKey);v.put("occurrenceNumber",m.occurrenceNumber);v.put("manage",manage);v.put("cancelReason",m.cancellationReason);v.put("minutesPublished",m.minutesPublished);if(manage)v.put("minutesDraft",m.minutesDraft);member(m,a).ifPresent(b->{v.put("myRsvp",b.rsvp==null?"PENDING":b.rsvp);v.put("myAttendance",b.attendance);});if(manage){List<Map<String,Object>> rows=new ArrayList<>();for(MeetingParticipant b:m.getParticipants()){if(!active(b))continue;Map<String,Object> x=new LinkedHashMap<>();x.put("key",key(b));x.put("name",b.getName());x.put("rsvp",b.rsvp==null?"PENDING":b.rsvp);x.put("attendance",b.attendance==null?"NOT_RECORDED":b.attendance);x.put("declineReason",b.declineReason);x.put("remarks",b.attendanceRemarks);rows.add(x);}v.put("participantDetails",rows);}return v;}
 }

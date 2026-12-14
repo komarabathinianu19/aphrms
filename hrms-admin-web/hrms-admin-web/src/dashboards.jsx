@@ -1,3 +1,4 @@
+import {MeetingWidget} from './meetings';
 import { Link } from 'react-router-dom';
 import { Users, Leaf, CalendarCheck, CheckSquare, Coins, FileText, Activity, Zap, UserPlus, ClipboardCheck, Check, X, ArrowRight, Crown, Network, Settings, ShieldCheck, ScrollText, Server, Layers, TrendingUp, Video, CalendarRange } from 'lucide-react';
 import { api, today } from './api';
@@ -60,14 +61,14 @@ export function AdminDash() {
     <div className="g4">
       <Panel icon={Layers} title="Department Status" sub="Staff distribution & attendance today">{dp.map(d => { const m = c.act.filter(x => x.deptId === d.id), p = c.td.filter(x => m.some(u => u.id === x.userId) && x.status !== 'absent').length, v = m.length ? Math.round(p / m.length * 100) : 0;
         return <div className="dp" key={d.id}><div><b>{d.name}</b><span>{p} / {m.length}</span><span>{v}%</span></div><div className="track"><i style={{ width: v + '%' }} /></div></div>; })}</Panel>
-      <Panel icon={CalendarRange} title="Upcoming Holidays & Events" sub="Tuesday is the weekly off"><UpcomingCal /></Panel>
-      <Panel icon={Activity} title="Recent Activity" sub="Latest HR operations"><Feed rows={ac} /></Panel>
+      <Panel icon={CalendarRange} title="Upcoming Holidays & Events" sub="Published company calendar"><UpcomingCal /></Panel>
+      <MeetingWidget/><Panel icon={Activity} title="Recent Activity" sub="Latest HR operations"><Feed rows={ac} /></Panel>
       <Panel icon={Zap} title="Quick Actions" sub="Common HR tasks"><Quick items={[['/employees', UserPlus, 'Add Employee'], ['/calendar', CalendarRange, 'Open Calendar'], ['/leaves', Leaf, 'Approve Leaves'], ['/payrolls', Coins, 'Run Payroll'], ['/attendance', CalendarCheck, 'Mark Attendance'], ['/tasks', CheckSquare, 'Create Task']]} /></Panel></div></>;
 }
 
 export function SuperDash() {
-  const D = useData(), [ad] = useLoad(api.admins), [mt] = useLoad(api.meetings), [hl] = useLoad(api.health);
-  if (!D.ready || !ad || !mt || !hl) return <Wait />;
+  const D = useData(), [ad] = useLoad(api.admins), [hl] = useLoad(api.health);
+  if (!D.ready || !ad || !hl) return <Wait />;
   const { dp, tk } = D, c = calc(D), admins = ad.filter(x => x.role === 'admin');
   const rows = dp.map((d, i) => { const m = c.act.filter(x => x.deptId === d.id); return { d, n: m.length, att: m.length ? Math.round(c.td.filter(x => m.some(u => u.id === x.userId) && x.status !== 'absent').length / m.length * 100) : 0, open: tk.filter(x => x.status !== 'Completed' && m.some(u => u.id === x.assignedTo)).length, col: PAL[i % 5] }; });
   const H = [['Application', hl.app], ['Database', hl.db], ['Uptime', hl.uptime]];
@@ -87,6 +88,6 @@ export function SuperDash() {
     <div className="g4 w2">
       <Panel icon={Layers} title="Department Performance" sub="Key metrics across departments"><div className="tw"><table><thead><tr><th>Department</th><th>Employees</th><th>Attendance</th><th>Open tasks</th></tr></thead><tbody>{rows.map(r => <tr key={r.d.id}><td>{r.d.name}</td><td>{r.n}</td><td className="g">{r.att}%</td><td>{r.open}</td></tr>)}</tbody></table></div></Panel>
       <Panel icon={Settings} title="Security & Backups" sub="Access and data protection"><div className="hrow">Admin accounts<b>{admins.length}</b></div><div className="hrow">Last backup<b>{hl.backup}</b></div><div className="hrow">Next backup<b>{hl.next}</b></div></Panel>
-      <Panel icon={Video} title="Upcoming Meetings" sub="With Department Heads and Admins"><div className="feed">{mt.slice(0, 4).map(x => <div key={x.id}><i /><span>{x.title}<small>{x.date} · {x.time}</small></span></div>)}{!mt.length && <p className="muted">No meetings scheduled.</p>}</div></Panel>
+      <MeetingWidget/>
       <Panel icon={Zap} title="Quick Actions" sub="High-level administrative actions"><Quick green items={[['/employees', UserPlus, 'Add Employee'], ['/admins', ShieldCheck, 'Manage Admins'], ['/payrolls', Coins, 'Process Payroll'], ['/departments', Network, 'Manage Departments'], ['/settings', Settings, 'System Settings'], ['/meetings', Video, 'Schedule Meeting']]} /></Panel></div></>;
 }
