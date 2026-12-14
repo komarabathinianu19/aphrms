@@ -1,4 +1,3 @@
-
 package com.hrmsapp.hrms.dto;
 
 import java.math.BigDecimal;
@@ -28,6 +27,8 @@ public record EmployeeRequest(
 
     LocalDate joiningDate,
 
-    Long version
+    Long version,
+
+    String gender
 
 ) {}

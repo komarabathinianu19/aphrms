@@ -1,4 +1,3 @@
-
 const BASE = (
   import.meta.env.VITE_API_URL ||
   'http://localhost:8085/api'
@@ -101,6 +100,8 @@ export const employeeApi = {
       employeeId: employee.employeeId,
 
       name: employee.name,
+
+      gender: employee.gender || null,
 
       email: employee.email,
 

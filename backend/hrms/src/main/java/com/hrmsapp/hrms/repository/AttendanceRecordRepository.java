@@ -9,7 +9,12 @@ import java.util.Optional;
 public interface AttendanceRecordRepository extends JpaRepository<AttendanceRecord, Long> {
     Optional<AttendanceRecord> findByEmployeeIdAndWorkDate(Long employeeId, LocalDate workDate);
 
-    List<AttendanceRecord> findTop30ByEmployeeIdOrderByWorkDateDesc(Long employeeId);
+    /** history list: no selfies, so the page loads quickly */
+    List<AttendanceLite> findTop30LiteByEmployeeIdOrderByWorkDateDesc(Long employeeId);
 
     List<AttendanceRecord> findByWorkDateOrderByCheckInAt(LocalDate workDate);
+
+    List<AttendanceLite> findLiteByWorkDateBetween(LocalDate from, LocalDate to);
+
+    List<AttendanceLite> findLiteByEmployeeIdAndWorkDateBetweenOrderByWorkDate(Long employeeId, LocalDate from, LocalDate to);
 }

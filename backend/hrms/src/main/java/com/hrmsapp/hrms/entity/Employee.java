@@ -1,4 +1,3 @@
-
 package com.hrmsapp.hrms.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -242,5 +241,16 @@ public class Employee {
 
     public Long getVersion() {
         return version;
+    }
+
+    @Column(length = 10)
+    private String gender;
+
+    public String getGender() {
+        return gender;
+    }
+
+    public void setGender(String gender) {
+        this.gender = gender;
     }
 }

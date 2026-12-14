@@ -32,6 +32,7 @@ export const attendanceApi = {
   photos: id => request('GET', `/attendance/${id}/photos`),
   faces: () => request('GET', '/attendance/faces'),
   resetFace: id => request('DELETE', `/attendance/faces/${id}`),
+  late: month => request('GET', `/attendance/late?month=${month}`),
   office: () => request('GET', '/attendance/office'),
   saveOffice: body => request('PUT', '/attendance/office', body),
 };

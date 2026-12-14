@@ -93,6 +93,7 @@ public class EmployeeAuthService {
         m.put("deptId", e.getDeptId());
         m.put("joiningDate", e.getJoiningDate() == null ? null : e.getJoiningDate().toString());
         m.put("role", "employee");
+        m.put("gender", e.getGender());
         return m;
     }
 }

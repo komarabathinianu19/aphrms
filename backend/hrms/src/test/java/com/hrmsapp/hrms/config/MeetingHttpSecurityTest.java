@@ -37,7 +37,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 // Real security filter chain and JWT filter; mocked account lookup and service.
 // No MySQL or .env file required for these HTTP authorization checks.
 @SpringJUnitWebConfig(MeetingHttpSecurityTest.TestConfig.class)
-@TestPropertySource(properties = "app.frontend-url=http://localhost:5173")
+@TestPropertySource(properties = {
+    "app.frontend-url=http://localhost:5173",
+    "app.jwt.expiration=3600000",
+    "app.jwt.secret=test-only-not-for-production-012345678901234567890123456789"
+})
 class MeetingHttpSecurityTest {
     @Configuration @EnableWebMvc @EnableWebSecurity
     @Import({SecurityConfig.class, JwtFilter.class, MeetingController.class})

@@ -13,7 +13,7 @@ import java.util.Map;
 @RestController
 public class AttendanceController {
 
-    public record Face(String photo, List<Double> descriptor) {}
+    public record Face(String photo, List<List<Double>> descriptors) {}
 
     public record Punch(String type, Double latitude, Double longitude, Double accuracy,
                         String photo, List<Double> descriptor) {}
@@ -34,7 +34,7 @@ public class AttendanceController {
 
     @PostMapping("/api/employee/attendance/face")
     public Object enroll(@RequestBody Face body, Authentication auth) {
-        return service.enrollFace(id(auth), body.photo(), body.descriptor());
+        return service.enrollFace(id(auth), body.photo(), body.descriptors());
     }
 
     @PostMapping("/api/employee/attendance/punch")
@@ -47,6 +47,11 @@ public class AttendanceController {
     @GetMapping("/api/attendance")
     public Object day(@RequestParam(required = false) String date) {
         return service.day(date == null || date.isBlank() ? null : LocalDate.parse(date));
+    }
+
+    @GetMapping("/api/attendance/late")
+    public Object late(@RequestParam(required = false) String month) {
+        return service.lateReport(month);
     }
 
     @GetMapping("/api/attendance/{id}/photos")
