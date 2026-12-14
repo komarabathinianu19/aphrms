@@ -28,6 +28,10 @@ public class User {
 
     private boolean active = true;
 
+    // fixed monthly salary; set by the Super Admin from the Payrolls page
+    @Column(nullable = false, columnDefinition = "decimal(12,2) not null default 0")
+    private java.math.BigDecimal monthlySalary = java.math.BigDecimal.ZERO;
+
     private String otpHash;
 
     private Instant otpExpiry;
@@ -89,6 +93,14 @@ public class User {
 
     public void setRole(String role) {
         this.role = role;
+    }
+
+    public java.math.BigDecimal getMonthlySalary() {
+        return monthlySalary == null ? java.math.BigDecimal.ZERO : monthlySalary;
+    }
+
+    public void setMonthlySalary(java.math.BigDecimal monthlySalary) {
+        this.monthlySalary = monthlySalary;
     }
 
     public boolean isActive() {
@@ -161,5 +173,16 @@ public class User {
 
     public void setTokenVersion(long tokenVersion) {
         this.tokenVersion = tokenVersion;
+    }
+
+    @Column(length = 10)
+    private String gender;
+
+    public String getGender() {
+        return gender;
+    }
+
+    public void setGender(String gender) {
+        this.gender = gender;
     }
 }

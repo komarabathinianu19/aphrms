@@ -172,6 +172,8 @@ export function FormModal({
 
                 value={f[x.k] ?? ''}
 
+                required={x.req !== false}
+
                 onChange={event => {
 
                   const value = event.target.value;
@@ -440,7 +442,7 @@ export function Employees() {
   if (!e || !dp) return <Wait />;
   const dn = id => dp.find(d => d.id === id)?.name || '-';
   const rows = e.filter(x => x.regStatus === 'APPROVED' && (x.name + x.email).toLowerCase().includes(q.toLowerCase()) && (!r || x.role === r));
-  const fields = [{ k: 'name', label: 'Full name' }, { k: 'email', label: 'Email', type: 'email' }, { k: 'employeeId', label: 'Employee ID' }, { k: 'mobile', label: 'Mobile (10 digits)' }, { k: 'monthlySalary', label: 'Monthly salary (₹)', type: 'number' }, { k: 'designation', label: 'Designation' }, { k: 'role', label: 'Role', options: ROLES.map(([v, l]) => ({ v, l })) }, { k: 'deptId', label: 'Department', options: dp.map(d => ({ v: d.id, l: d.name })) }];
+  const fields = [{ k: 'name', label: 'Full name' }, { k: 'gender', label: 'Gender', options: [{ v: '', l: 'Select gender' }, { v: 'Male', l: 'Male' }, { v: 'Female', l: 'Female' }] }, { k: 'email', label: 'Email', type: 'email' }, { k: 'employeeId', label: 'Employee ID' }, { k: 'mobile', label: 'Mobile (10 digits)' }, { k: 'monthlySalary', label: 'Monthly salary (₹)', type: 'number' }, { k: 'designation', label: 'Designation' }, { k: 'role', label: 'Role', options: ROLES.map(([v, l]) => ({ v, l })) }, { k: 'deptId', label: 'Department', options: dp.map(d => ({ v: d.id, l: d.name })) }];
   return <>
     <div className="bar"><input placeholder="Search name or email" value={q} onChange={x => setQ(x.target.value)} />
       <select value={r} onChange={x => setR(x.target.value)}><option value="">All roles</option>{ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>

@@ -1,6 +1,3 @@
-
-
-
 import { useState, useEffect } from 'react';
 
 import {
@@ -42,6 +39,8 @@ import { CalendarPage } from './calendar';
 import Login from './login';
 import EmployeeApp from './employee';
 import TaskCenter from './tasks';
+import { LeaveApprovals, LeaveTabs } from './leaves';
+import PayrollPage from './payroll';
 
 // NEW NOTIFICATION COMPONENT
 
@@ -469,7 +468,9 @@ export default function App() {
 
               path="/leaves"
 
-              element={<P.Leaves />}
+              element={sa
+                ? <LeaveApprovals initialTab="Upcoming" />
+                : <LeaveTabs initialTab="Upcoming" />}
 
             />
 
@@ -519,7 +520,7 @@ export default function App() {
 
               path="/payrolls"
 
-              element={<P2.Payrolls />}
+              element={<PayrollPage user={user} />}
 
             />
 

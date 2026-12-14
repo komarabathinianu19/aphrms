@@ -10,7 +10,7 @@ public class FaceProfile {
     @Id
     public Long employeeId;
 
-    /** 128 numbers describing the face, comma separated */
+    /** one sample per photo: 128 comma separated numbers, samples separated by ';' */
     @Column(nullable = false, columnDefinition = "text")
     public String descriptor;
 

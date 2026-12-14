@@ -15,6 +15,7 @@ public class AttendanceService {
     private static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
     /** lower = stricter. face-api's usual limit is 0.6 */
     private static final double FACE_LIMIT = 0.5;
+    private static final int FACE_PHOTOS = 3;
     /** reject locations the device itself is this unsure about (metres) */
     private static final double MAX_GPS_ERROR = 150;
 
@@ -55,25 +56,50 @@ public class AttendanceService {
     public Map<String, Object> status(Long employeeId) {
         LocalDate today = LocalDate.now(ZONE);
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("faceEnrolled", faces.existsById(employeeId));
+        m.put("faceEnrolled", faces.findById(employeeId).map(AttendanceService::isComplete).orElse(false));
         m.put("officeSet", offices.existsById(1L));
+        boolean exempt = isExempt(employeeId);
         m.put("today", records.findByEmployeeIdAndWorkDate(employeeId, today)
-                .map(this::row).orElse(null));
-        m.put("history", records.findTop30ByEmployeeIdOrderByWorkDateDesc(employeeId)
-                .stream().map(this::row).toList());
+                .map(r -> row(r, exempt)).orElse(null));
+        m.put("history", records.findTop30LiteByEmployeeIdOrderByWorkDateDesc(employeeId)
+                .stream().map(r -> row(r.getId(), r.getWorkDate(), r.getCheckInAt(), r.getCheckOutAt(),
+                        r.getCheckInDistance(), r.getCheckOutDistance(), exempt)).toList());
+
+        // late-coming summary for the current month
+        YearMonth ym = YearMonth.from(today);
+        int lates = exempt ? 0 : (int) records
+                .findLiteByEmployeeIdAndWorkDateBetweenOrderByWorkDate(employeeId, ym.atDay(1), ym.atEndOfMonth())
+                .stream().filter(r -> AttendancePolicy.isLate(r.getCheckInAt())).count();
+        m.put("exempt", exempt);
+        m.put("policy", policy());
+        m.put("monthLates", lates);
+        m.put("monthDeductionDays", AttendancePolicy.deductionDays(lates));
+        m.put("latesLeftBeforeCut", exempt ? null : AttendancePolicy.latesLeftBeforeCut(lates));
         return m;
     }
 
     @Transactional
-    public Map<String, Object> enrollFace(Long employeeId, String photo, List<? extends Number> descriptor) {
-        if (faces.existsById(employeeId)) {
+    public Map<String, Object> enrollFace(Long employeeId, String photo,
+                                          List<? extends List<? extends Number>> descriptors) {
+        // older one-photo registrations may be replaced by a three-photo one
+        FaceProfile face = faces.findById(employeeId).orElseGet(FaceProfile::new);
+        if (face.descriptor != null && isComplete(face)) {
             throw new IllegalArgumentException("Your face is already registered. Ask Admin to reset it.");
         }
-        FaceProfile face = new FaceProfile();
+        if (descriptors == null || descriptors.size() != FACE_PHOTOS) {
+            throw new IllegalArgumentException("Take all " + FACE_PHOTOS + " photos.");
+        }
+        List<double[]> samples = descriptors.stream().map(AttendanceService::checkDescriptor).toList();
+        for (double[] sample : samples) {
+            if (distance(samples.get(0), sample) > FACE_LIMIT) {
+                throw new IllegalArgumentException("The photos do not look like the same face. Start again.");
+            }
+        }
         face.employeeId = employeeId;
         face.photo = checkPhoto(photo);
-        face.descriptor = Arrays.stream(checkDescriptor(descriptor))
-                .mapToObj(Double::toString).collect(Collectors.joining(","));
+        face.descriptor = samples.stream()
+                .map(x -> Arrays.stream(x).mapToObj(Double::toString).collect(Collectors.joining(",")))
+                .collect(Collectors.joining(";"));
         face.createdAt = LocalDateTime.now(ZONE);
         faces.save(face);
         return Map.of("success", true);
@@ -89,6 +115,9 @@ public class AttendanceService {
                 new IllegalArgumentException("Office location is not set. Please contact Admin."));
         FaceProfile face = faces.findById(employeeId).orElseThrow(() ->
                 new IllegalArgumentException("Register your face first."));
+        if (!isComplete(face)) {
+            throw new IllegalArgumentException("Register your face again with " + FACE_PHOTOS + " photos.");
+        }
 
         checkCoordinates(lat, lng);
         if (accuracy == null || !(accuracy >= 0 && accuracy <= MAX_GPS_ERROR)) {
@@ -101,13 +130,13 @@ public class AttendanceService {
                     + office.radiusMeters + " m.");
         }
 
-        double[] saved = Arrays.stream(face.descriptor.split(",")).mapToDouble(Double::parseDouble).toArray();
+        // the closest of the registered photos counts
         double[] live = checkDescriptor(descriptor);
-        double sum = 0;
-        for (int i = 0; i < saved.length; i++) {
-            sum += (saved[i] - live[i]) * (saved[i] - live[i]);
-        }
-        if (Math.sqrt(sum) > FACE_LIMIT) {
+        double best = Arrays.stream(face.descriptor.split(";"))
+                .map(x -> Arrays.stream(x.split(",")).mapToDouble(Double::parseDouble).toArray())
+                .mapToDouble(x -> distance(x, live))
+                .min().orElse(Double.MAX_VALUE);
+        if (best > FACE_LIMIT) {
             throw new IllegalArgumentException("Face did not match. Look straight at the camera in good light.");
         }
         checkPhoto(photo);
@@ -147,12 +176,54 @@ public class AttendanceService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> day(LocalDate date) {
-        return records.findByWorkDateOrderByCheckInAt(date == null ? LocalDate.now(ZONE) : date)
+        LocalDate d = date == null ? LocalDate.now(ZONE) : date;
+        Set<Long> exempt = exemptIds();
+        Map<Long, Integer> monthLates = monthLateCounts(YearMonth.from(d), exempt);
+        return records.findByWorkDateOrderByCheckInAt(d)
                 .stream().map(r -> {
-                    Map<String, Object> m = row(r);
+                    Map<String, Object> m = row(r, exempt.contains(r.employeeId));
                     addEmployee(m, r.employeeId);
+                    int n = monthLates.getOrDefault(r.employeeId, 0);
+                    m.put("monthLates", n);
+                    m.put("monthDeductionDays", AttendancePolicy.deductionDays(n));
                     return m;
                 }).toList();
+    }
+
+    /** Everyone who came late in the month, with the dates and the salary days it costs. */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> lateReport(String month) {
+        YearMonth ym = month == null || month.isBlank() ? YearMonth.now(ZONE) : parseMonth(month);
+        Set<Long> exempt = exemptIds();
+        Map<Long, List<AttendanceLite>> byActor = new LinkedHashMap<>();
+        for (AttendanceLite r : records.findLiteByWorkDateBetween(ym.atDay(1), ym.atEndOfMonth())) {
+            if (!exempt.contains(r.getEmployeeId()) && AttendancePolicy.isLate(r.getCheckInAt())) {
+                byActor.computeIfAbsent(r.getEmployeeId(), k -> new ArrayList<>()).add(r);
+            }
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        byActor.forEach((id, list) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", id);
+            addEmployee(m, id);
+            m.put("lateCount", list.size());
+            m.put("deductionDays", AttendancePolicy.deductionDays(list.size()));
+            m.put("latesLeftBeforeCut", AttendancePolicy.latesLeftBeforeCut(list.size()));
+            m.put("dates", list.stream()
+                    .sorted(Comparator.comparing(AttendanceLite::getWorkDate))
+                    .map(r -> {
+                        Map<String, Object> x = new LinkedHashMap<>();
+                        x.put("date", r.getWorkDate().toString());
+                        x.put("checkIn", r.getCheckInAt().toLocalTime()
+                                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
+                        x.put("minutesLate", AttendancePolicy.minutesLate(r.getCheckInAt()));
+                        return x;
+                    }).toList());
+            out.add(m);
+        });
+        out.sort(Comparator.<Map<String, Object>>comparingInt(m -> -((Integer) m.get("lateCount")))
+                .thenComparing(m -> String.valueOf(m.get("name"))));
+        return out;
     }
 
     @Transactional(readOnly = true)
@@ -225,14 +296,68 @@ public class AttendanceService {
     }
 
     private Map<String, Object> row(AttendanceRecord r) {
+        return row(r, isExempt(r.employeeId));
+    }
+
+    /** exempt = Super Admin: may come and go at any time, so is never late and never leaves early */
+    private Map<String, Object> row(AttendanceRecord r, boolean exempt) {
+        return row(r.id, r.workDate, r.checkInAt, r.checkOutAt, r.checkInDistance, r.checkOutDistance, exempt);
+    }
+
+    private Map<String, Object> row(Long id, LocalDate date, LocalDateTime in, LocalDateTime out,
+                                    Integer inDistance, Integer outDistance, boolean exempt) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", r.id);
-        m.put("date", r.workDate.toString());
-        m.put("checkIn", r.checkInAt.toString());
-        m.put("checkOut", r.checkOutAt == null ? null : r.checkOutAt.toString());
-        m.put("inDistance", r.checkInDistance);
-        m.put("outDistance", r.checkOutDistance);
+        m.put("id", id);
+        m.put("date", date.toString());
+        m.put("checkIn", in.toString());
+        m.put("checkOut", out == null ? null : out.toString());
+        m.put("inDistance", inDistance);
+        m.put("outDistance", outDistance);
+        m.put("late", !exempt && AttendancePolicy.isLate(in));
+        m.put("minutesLate", exempt ? 0 : AttendancePolicy.minutesLate(in));
+        m.put("earlyOut", !exempt && AttendancePolicy.isEarlyOut(out));
         return m;
+    }
+
+    // ---------------- timing rules ----------------
+
+    private Set<Long> exemptIds() {
+        return users.findAll().stream()
+                .filter(u -> u.getRole() != null && "SUPERADMIN".equalsIgnoreCase(u.getRole().trim()))
+                .map(u -> -u.getId())
+                .collect(Collectors.toSet());
+    }
+
+    private boolean isExempt(Long actorId) {
+        return actorId != null && actorId < 0 && exemptIds().contains(actorId);
+    }
+
+    private Map<Long, Integer> monthLateCounts(YearMonth ym, Set<Long> exempt) {
+        Map<Long, Integer> counts = new HashMap<>();
+        for (AttendanceLite r : records.findLiteByWorkDateBetween(ym.atDay(1), ym.atEndOfMonth())) {
+            if (!exempt.contains(r.getEmployeeId()) && AttendancePolicy.isLate(r.getCheckInAt())) {
+                counts.merge(r.getEmployeeId(), 1, Integer::sum);
+            }
+        }
+        return counts;
+    }
+
+    private static YearMonth parseMonth(String month) {
+        try {
+            return YearMonth.parse(month.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException("Invalid month. Use yyyy-MM.");
+        }
+    }
+
+    private static Map<String, Object> policy() {
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("officeStart", AttendancePolicy.OFFICE_START.toString());
+        p.put("lateAfter", AttendancePolicy.LATE_AFTER.toString());
+        p.put("officeEnd", AttendancePolicy.OFFICE_END.toString());
+        p.put("latesPerStep", AttendancePolicy.LATES_PER_STEP);
+        p.put("daysPerStep", AttendancePolicy.DAYS_PER_STEP);
+        return p;
     }
 
     private static void checkCoordinates(Double lat, Double lng) {
@@ -261,6 +386,19 @@ public class AttendanceService {
             result[i] = n.doubleValue();
         }
         return result;
+    }
+
+    private static boolean isComplete(FaceProfile face) {
+        return face.descriptor.split(";").length >= FACE_PHOTOS;
+    }
+
+    /** how different two faces are: 0 is identical */
+    private static double distance(double[] a, double[] b) {
+        double sum = 0;
+        for (int i = 0; i < a.length; i++) {
+            sum += (a[i] - b[i]) * (a[i] - b[i]);
+        }
+        return Math.sqrt(sum);
     }
 
     /** straight-line distance between two GPS points */

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CalendarCheck } from 'lucide-react';
-import Selfie from './selfie';
+import Selfie, { loadFaceApi } from './selfie';
 import { attendanceApi, getLocation, time } from './api/attendanceApi';
 
 export default function SelfAttendance() {
@@ -11,9 +11,13 @@ export default function SelfAttendance() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [locating, setLocating] = useState(false);
+  const [lateWarn, setLateWarn] = useState(false);
 
   const load = () => attendanceApi.status().then(setData).catch(e => setError(e.message));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    loadFaceApi().catch(() => {}); // get the face models ready early; the camera reports errors
+  }, []);
 
   const start = async type => {
     setError('');
@@ -21,7 +25,8 @@ export default function SelfAttendance() {
     if (type !== 'ENROLL') {
       setLocating(true);
       try {
-        setPlace(await getLocation());
+        const coords = await getLocation();
+        setPlace({ coords, at: Date.now() });
       } catch (e) {
         setError(e.message);
         return;
@@ -29,6 +34,9 @@ export default function SelfAttendance() {
         setLocating(false);
       }
     }
+    // heads-up only; the server decides what counts as late
+    const nowInIndia = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+    setLateWarn(type === 'IN' && !data?.exempt && nowInIndia > '10:15');
     setAction(type);
   };
 
@@ -37,8 +45,12 @@ export default function SelfAttendance() {
       await attendanceApi.enroll(shot);
       setMessage('Face registered. You can check in now.');
     } else {
-      // read the location again, at the moment of the photo
-      const now = await getLocation().catch(() => place);
+      // reuse the location read just before the camera opened; read again only if it is old
+      let now = place.coords;
+      if (Date.now() - place.at > 60000) {
+        now = await getLocation();
+        setPlace({ coords: now, at: Date.now() });
+      }
       await attendanceApi.punch({
         type: action,
         latitude: now.latitude,
@@ -46,7 +58,7 @@ export default function SelfAttendance() {
         accuracy: now.accuracy,
         ...shot,
       });
-      setMessage(action === 'IN' ? 'Checked in.' : 'Checked out.');
+      setMessage(action === 'IN' ? (lateWarn ? 'Checked in. This day is marked late.' : 'Checked in.') : 'Checked out.');
     }
     setAction(null);
     await load();
@@ -70,14 +82,18 @@ export default function SelfAttendance() {
       {data && (
         <div className="emp-card">
           {action ? (
+            <>
+            {lateWarn && <p className="emp-err" role="alert">It is after 10:15, so this check-in will be marked late.</p>}
             <Selfie
+              shots={action === 'ENROLL' ? 3 : 1}
               label={action === 'ENROLL' ? 'Take photo' : action === 'IN' ? 'Take photo and check in' : 'Take photo and check out'}
               onCapture={capture}
               onCancel={() => setAction(null)}
             />
+            </>
           ) : !data.faceEnrolled ? (
             <div className="emp-form">
-              <h3>Register your face (one time)</h3>
+              <h3>Register your face (one time, 3 photos)</h3>
               <label className="emp-check">
                 <input type="checkbox" checked={consent} onChange={() => setConsent(!consent)} />
                 I agree that my photo and face data are stored and used to mark attendance.
@@ -87,9 +103,21 @@ export default function SelfAttendance() {
           ) : (
             <>
               <dl className="emp-dl">
-                <div><dt>Today’s check-in</dt><dd>{time(today?.checkIn)}</dd></div>
-                <div><dt>Today’s check-out</dt><dd>{time(today?.checkOut)}</dd></div>
+                <div><dt>Today’s check-in</dt><dd>{time(today?.checkIn)} {today?.late && <span className="b late">Late {today.minutesLate} min</span>}</dd></div>
+                <div><dt>Today’s check-out</dt><dd>{time(today?.checkOut)} {today?.earlyOut && <span className="b pending">Before 6:00 PM</span>}</dd></div>
+                {!data.exempt && <div><dt>Late days this month</dt><dd>{data.monthLates}</dd></div>}
               </dl>
+              {data.exempt ? (
+                <p className="muted">Super Admin can check in and out at any time.</p>
+              ) : (
+                <p className="muted">
+                  Office time is 10:00 to 6:00 PM. Check in by 10:15 to be on time.
+                  {data.monthLates === 0 && ' Every 3 late days in a month cut half a day of salary.'}
+                  {data.monthLates > 0 && (Number(data.monthDeductionDays) > 0
+                    ? ` ${Number(data.monthDeductionDays)} ${Number(data.monthDeductionDays) === 1 ? 'day' : 'days'} of salary will be cut this month for late coming.`
+                    : ` ${data.latesLeftBeforeCut} more late day${data.latesLeftBeforeCut === 1 ? '' : 's'} and half a day of salary will be cut.`)}
+                </p>
+              )}
               {!data.officeSet ? (
                 <p className="emp-err">Office location is not set yet. Please contact Admin.</p>
               ) : today?.checkOut ? (
@@ -109,10 +137,10 @@ export default function SelfAttendance() {
           <h3>Recent days</h3>
           <div className="tw">
             <table>
-              <thead><tr><th>Date</th><th>Check in</th><th>Check out</th></tr></thead>
+              <thead><tr><th>Date</th><th>Check in</th><th>Check out</th><th></th></tr></thead>
               <tbody>
                 {data.history.map(r => (
-                  <tr key={r.id}><td>{r.date}</td><td>{time(r.checkIn)}</td><td>{time(r.checkOut)}</td></tr>
+                  <tr key={r.id}><td>{r.date}</td><td>{time(r.checkIn)}</td><td>{time(r.checkOut)}</td><td>{r.late && <span className="b late">Late</span>}</td></tr>
                 ))}
               </tbody>
             </table>

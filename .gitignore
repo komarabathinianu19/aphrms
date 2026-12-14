@@ -1,0 +1,17 @@
+
+# Environment and confidential files
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build files
+target/
+dist/
+build/
+
+# Logs and cache
+*.log
+.vite/

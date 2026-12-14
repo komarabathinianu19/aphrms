@@ -28,6 +28,7 @@ import {
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { api, today } from './api';
+import { leaveApi } from './api/leaveApi';
 import { useLoad, inr, FormModal, Badge, Wait, csv } from './pages';
 const PAL = ['#39B54A', '#0875C1', '#14a3a3', '#8fd19a', '#003B63'];
 const ini = n => String(n || '?').split(' ').map(w => w[0]).join('').slice(0, 2);
@@ -38,7 +39,7 @@ const AUD = ['All departments', 'Sales', 'Legal', 'Accounts', 'Digital', 'IT'].m
 const HEADS = {
   '/employees': [Users, 'Employees', 'Everyone across Aurov, by role and department', api.employees, e => [['Total', n(e, x => x.regStatus === 'APPROVED')], ['Dept Heads', n(e, x => x.role === 'Department Head')], ['Team Leaders', n(e, x => x.role === 'Team Leader')], ['Sign-ups waiting', n(e, x => x.regStatus === 'PENDING')]]],
   '/attendance': [CalendarCheck, 'Attendance', 'GPS check-ins. Outside the office needs a DIGIPIN + 5-second video, reviewed by the Head, then the Admin', api.attendance, a => [['Present today', n(a, x => x.date === today() && x.status !== 'absent')], ['Late today', n(a, x => x.date === today() && x.status === 'late')], ['With Head', n(a, x => x.verify === 'PENDING_HOD_REVIEW')], ['Escalated to Admin', n(a, x => x.verify === 'PENDING_ADMIN_REVIEW')]]],
-  '/leaves': [Leaf, 'Leaves', 'Casual, Sick and Earned leave requests', api.leaves, l => [['With Head', n(l, x => x.status === 'Pending' && x.level !== 'admin')], ['Escalated to Admin', n(l, x => x.status === 'Pending' && x.level === 'admin')], ['Approved', n(l, x => x.status === 'Approved')], ['Rejected', n(l, x => x.status === 'Rejected')]]],
+  '/leaves': [Leaf, 'Leaves', 'Leave requests and upcoming approved leaves', leaveApi.list, l => [['Upcoming', n(l, x => x.status === 'Approved' && x.dates.some(d => d >= today()))], ['Pending', n(l, x => x.status === 'Pending')], ['Approved', n(l, x => x.status === 'Approved')], ['Rejected', n(l, x => x.status === 'Rejected')]]],
   '/updates': [Layers, 'Work updates', 'Daily progress submitted by employees', api.updates, u => [['Today', n(u, x => x.date === today())], ['Total', u.length]]],
   
 '/tasks': [
@@ -72,7 +73,7 @@ const HEADS = {
   '/meetings': [Video, 'Meetings', 'Super Admin meetings with Department Heads and Admins', api.meetings, m => [['Upcoming', n(m, x => x.date >= today())], ['Held', n(m, x => x.date < today())]]],
   '/announcements': [Megaphone, 'Announcements', 'Messages to every department or one', api.announcements, a => [['Posted', a.length]]],
   '/departments': [Network, 'Departments', 'Heads, headcount and attendance at a glance', api.departments, d => [['Departments', d.length]]],
-  '/payrolls': [Coins, 'Payrolls', 'Salary overview, edits and PDF statements', api.payroll, p => [['Employees', p.length], ['Pending', n(p, x => x.status === 'Pending')], ['Paid', n(p, x => x.status === 'Paid')]]],
+  '/payrolls': [Coins, 'Payrolls', 'Fixed salaries, late-coming deductions and payslips for every role'],
   '/settings': [Cog, 'Settings', 'Office location, timings and attendance rules'],
   '/admins': [ShieldCheck, 'Admins', 'Accounts that manage the HR console', api.admins, a => [['Admins', n(a, x => x.role === 'admin')], ['Active', n(a, x => x.role === 'admin' && x.active)]]],
 };
@@ -3422,28 +3423,5 @@ export function Meetings() {
 
 // =====================================================
 // END MEETING MANAGEMENT
-// EXISTING PAYROLLS FUNCTION CONTINUES BELOW
+// (Payrolls now lives in payroll.jsx)
 // =====================================================
-
-export function Payrolls() {
-  const [p, load] = useLoad(api.payroll), [e, le] = useLoad(api.employees), [dp] = useLoad(api.departments), [m, setM] = useState(null);
-  if (!p || !e || !dp) return <Wait />;
-  const rows = p.map(x => { const u = e.find(z => z.id === x.userId) || {}, basic = u.monthlySalary || 0; return { ...x, u, basic, net: basic - x.ded, dept: dp.find(d => d.id === u.deptId)?.name || '-' }; });
-  const tot = rows.reduce((s, x) => s + x.net, 0), pend = n(rows, x => x.status === 'Pending'), byD = dp.map(d => [d.name, rows.filter(x => x.u.deptId === d.id).reduce((s, x) => s + x.net, 0)]), mx = Math.max(...byD.map(b => b[1]), 1);
-  const rs = v => 'Rs. ' + Number(v).toLocaleString('en-IN'), month = p[0]?.month || '';
-  const pdf = async () => {
-    const doc = new jsPDF();
-    try { const b = await (await fetch('/aurov-logo.png')).blob(), url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); doc.addImage(url, 'PNG', 14, 8, 36, 24); } catch (err) { /* logo optional */ }
-    doc.setFontSize(16); doc.text('AUROV HRMS - Salary Statement', 58, 18); doc.setFontSize(10); doc.text(`${month} | ${rows.length} employees | Generated ${new Date().toLocaleDateString('en-IN')} by ${me().name}`, 58, 25);
-    autoTable(doc, { startY: 38, head: [['ID', 'Employee', 'Department', 'Role', 'Monthly salary', 'Deduction', 'Net pay']], body: rows.map(x => [x.u.employeeId, x.u.name, x.dept, x.u.role, rs(x.basic), rs(x.ded), rs(x.net)]), foot: [['', '', '', '', '', 'Total net', rs(tot)]], headStyles: { fillColor: [0, 59, 99] }, footStyles: { fillColor: [57, 181, 74] }, styles: { fontSize: 9 } });
-    doc.save(`aurov-salary-${month.replace(/\s/g, '-').toLowerCase()}.pdf`);
-  };
-  return <>
-    <div className="notice">Salary figures are demo data. After the backend is connected, enter each employee's real salary with Edit salary.</div>
-    <div className="g5 g3s">{[['Total net payroll', inr(tot)], ['Employees', rows.length], ['Pending', pend], ['Paid', n(rows, x => x.status === 'Paid')]].map(([k, v]) => <div className="card stat" key={k} style={{ '--c': '#0875C1' }}><div><small>{k}</small><h1>{v}</h1></div></div>)}</div>
-    <div className="card"><h3>Net payroll by department</h3>{byD.map(([k, v], i) => <div className="hb" key={k}><span>{k}</span><div className="track"><i style={{ width: v / mx * 100 + '%', background: PAL[i % 5] }} /></div><b>{inr(v)}</b></div>)}</div>
-    <div className="bar"><b className="grow">{month} salary sheet</b><button className="btn ghost" onClick={() => csv('payroll', rows.map(x => ({ id: x.u.employeeId, name: x.u.name, department: x.dept, salary: x.basic, deduction: x.ded, net: x.net, status: x.status })))}>Export CSV</button>
-      <button className="btn ghost" onClick={pdf}><Download size={14} /> Download PDF</button><button className="btn" disabled={!pend} onClick={() => api.payrollRun().then(load)}>Run payroll{pend ? ` (${pend})` : ''}</button></div>
-    <div className="tw"><table><thead><tr>{['Employee', 'Department', 'Monthly salary', 'Deduction', 'Net pay', 'Status', ''].map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map(x => <tr key={x.id}><td><b>{x.u.name}</b><small className="sub">{x.u.employeeId} · {x.u.role}</small></td><td>{x.dept}</td><td>{inr(x.basic)}</td><td>{inr(x.ded)}</td><td><b>{inr(x.net)}</b></td><td><Badge s={x.status} /></td><td className="act"><button className="link" onClick={() => setM(x.u)}>Edit salary</button></td></tr>)}</tbody></table></div>
-    {m && <FormModal title={`Salary · ${m.name}`} init={m} onClose={() => setM(null)} onSave={async f => { await api.saveEmployee({ ...m, monthlySalary: +f.monthlySalary || 0 }); le(); }} fields={[{ k: 'monthlySalary', label: 'Monthly salary (₹)', type: 'number' }]} />}</>;
-}

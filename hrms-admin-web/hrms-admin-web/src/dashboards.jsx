@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Users, Leaf, CalendarCheck, CheckSquare, Coins, FileText, Activity, Zap, UserPlus, ClipboardCheck, Check, X, ArrowRight, Crown, Network, Settings, ShieldCheck, ScrollText, Server, Layers, TrendingUp, Video, CalendarRange } from 'lucide-react';
 import { api, today } from './api';
+import { payrollApi, thisMonth } from './api/payrollApi';
 import { UpcomingCal } from './calendar';
 import { useLoad, inr } from './pages';
 const PAL = ['#39B54A', '#0875C1', '#14a3a3', '#8fd19a', '#003B63'];
@@ -8,6 +9,7 @@ const mon = Array.from({ length: 6 }, (_, i) => { const d = new Date(); d.setMon
 const lakh = n => '₹' + (n / 1e5).toFixed(1) + 'L';
 const day = n => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
 const Wait = () => <p className="muted">Loading…</p>;
+const monthShort = () => new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
 const Ring = ({ parts, big, small }) => { const tot = parts.reduce((s, q) => s + q[0], 0) || 1, R = 52, C = 2 * Math.PI * R; let o = 0;
   return <svg viewBox="0 0 140 140" className="ring"><circle cx="70" cy="70" r={R} fill="none" stroke="#e3edf3" strokeWidth="16" />
@@ -26,7 +28,7 @@ const Quick = ({ items, green }) => <div className={'qa' + (green ? ' green' : '
 const Feed = ({ rows }) => <div className="feed">{rows.slice(0, 4).map(x => <div key={x.id}><i /><span>{x.action}<small>{x.at}</small></span></div>)}{!rows.length && <p className="muted">No activity yet.</p>}</div>;
 
 function useData() {
-  const [e, le] = useLoad(api.employees), [a] = useLoad(api.attendance), [l] = useLoad(api.leaves), [dp] = useLoad(api.departments), [tk] = useLoad(api.tasks), [py] = useLoad(api.payroll);
+  const [e, le] = useLoad(api.employees), [a] = useLoad(api.attendance), [l] = useLoad(api.leaves), [dp] = useLoad(api.departments), [tk] = useLoad(api.tasks), [py] = useLoad(() => payrollApi.sheet(thisMonth()).catch(() => []));
   return { e, le, a, l, dp, tk, py, ready: e && a && l && dp && tk && py };
 }
 const calc = ({ e, a, l, py }) => {
@@ -51,7 +53,7 @@ export function AdminDash() {
       <Stat icon={CalendarCheck} k="Present Today" v={cur} sub={`${dl >= 0 ? '↑' : '↓'} ${Math.abs(dl)}% vs yesterday`} c="#39B54A" />
       <Stat icon={Leaf} k="On Leave" v={c.onLeave} sub={`${l.filter(x => x.status === 'Pending' && x.level !== 'admin').length} with Heads · ${l.filter(x => x.status === 'Pending' && x.level === 'admin').length} escalated`} c="#14a3a3" />
       <Stat icon={CheckSquare} k="Open Tasks" v={open.length} sub={`${open.filter(x => x.priority === 'High').length} high priority`} c="#0a8f9c" />
-      <Stat icon={Coins} k="Payroll Summary" v={inr(c.net)} sub={`Nov 2026 · ${py.length} employees`} c="#6b7f8e" /></div>
+      <Stat icon={Coins} k="Payroll Summary" v={inr(c.net)} sub={`${monthShort()} · ${py.length} people`} c="#6b7f8e" /></div>
     <div className="g3">
       <Panel icon={CalendarCheck} title="Attendance Trend" sub="Office attendance over the last 7 days"><Area vals={c.pct} labels={c.lbl} fmt={v => v + '%'} /></Panel>
       <Panel icon={Users} title="Today's Attendance" sub="Who is in, late, away"><div className="split"><Ring big={pc(c.present + c.late)} small="In Office" parts={[[c.present, '#39B54A'], [c.late, '#0875C1'], [c.onLeave, '#b8c7d1'], [c.absent, '#8a99a5']]} />
@@ -77,7 +79,7 @@ export function SuperDash() {
       <Stat icon={Users} k="Total Employees" v={c.act.length} sub="Approved and active" c="#0875C1" />
       <Stat icon={Crown} k="Total Admins" v={admins.length} sub={`${admins.filter(x => x.active).length} active`} c="#003B63" />
       <Stat icon={Network} k="Departments" v={dp.length} sub={`${dp.filter(x => x.hodId).length} with a head`} c="#39B54A" />
-      <Stat icon={Coins} k="Payroll (This Month)" v={inr(c.net)} sub="Nov 2026" c="#0875C1" />
+      <Stat icon={Coins} k="Payroll (This Month)" v={inr(c.net)} sub={monthShort()} c="#0875C1" />
       <Stat icon={Server} k="System Status" v={hl.app} sub={`${hl.uptime} uptime`} c="#39B54A" /></div>
     <div className="g4 w">
       <Panel icon={TrendingUp} title="Organization-wide Trend" sub="Attendance rate over the last 7 days"><Area vals={c.pct} labels={c.lbl} fmt={v => v + '%'} /></Panel>

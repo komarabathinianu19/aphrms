@@ -2,12 +2,16 @@ import { useEffect, useState } from 'react';
 import { attendanceApi, getLocation, time } from './api/attendanceApi';
 
 const todayInIndia = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const dayLabel = d => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+const days = v => (Number(v) ? `${Number(v)} day${Number(v) === 1 ? '' : 's'}` : '-');
 
 export default function AttendanceAdmin() {
   const [office, setOffice] = useState({ latitude: '', longitude: '', radiusMeters: 200 });
   const [date, setDate] = useState(todayInIndia);
   const [rows, setRows] = useState([]);
   const [faces, setFaces] = useState([]);
+  const [lateMonth, setLateMonth] = useState(() => todayInIndia().slice(0, 7));
+  const [lates, setLates] = useState([]);
   const [photos, setPhotos] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -35,6 +39,11 @@ export default function AttendanceAdmin() {
     setPhotos(null);
     if (date) run(async () => setRows(await attendanceApi.day(date)));
   }, [date]);
+
+  useEffect(() => {
+    setLates([]);
+    if (lateMonth) run(async () => setLates(await attendanceApi.late(lateMonth)));
+  }, [lateMonth]);
 
   const useHere = () => run(async () => {
     const c = await getLocation();
@@ -94,15 +103,33 @@ export default function AttendanceAdmin() {
       <div className="emp-card">
         <h3>Daily attendance</h3>
         <input type="date" value={date} onChange={e => setDate(e.target.value)} />
+        <p className="muted">
+          Office time 10:00 · on time until 10:15 · {rows.filter(r => r.late).length} late on this date.
+          Every 3 late days in a month cut half a day of salary. Super Admin has no timing rule.
+        </p>
         <div className="tw">
           <table>
-            <thead><tr>{['Employee', 'ID', 'Role', 'Check in', 'Check out', 'Photos'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+            <thead><tr>{['Employee', 'ID', 'Role', 'Check in', 'Check out', 'Late this month', 'Photos'].map(h => <th key={h}>{h}</th>)}</tr></thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.id}>
                   <td>{r.name}</td><td>{r.employeeId}</td><td>{r.jobRole}</td>
-                  <td>{time(r.checkIn)} <small>({r.inDistance} m)</small></td>
-                  <td>{time(r.checkOut)} {r.outDistance != null && <small>({r.outDistance} m)</small>}</td>
+                  <td>
+                    {time(r.checkIn)} <small>({r.inDistance} m)</small>{' '}
+                    {r.late && <span className="b late">Late {r.minutesLate} min</span>}
+                  </td>
+                  <td>
+                    {time(r.checkOut)} {r.outDistance != null && <small>({r.outDistance} m)</small>}{' '}
+                    {r.earlyOut && <span className="b pending">Early</span>}
+                  </td>
+                  <td>
+                    {r.jobRole === 'Super Admin' ? <small className="muted">No rule</small> : (
+                      <>
+                        {r.monthLates}
+                        {Number(r.monthDeductionDays) > 0 && <small className="sub">{days(r.monthDeductionDays)} salary cut</small>}
+                      </>
+                    )}
+                  </td>
                   <td><button type="button" className="btn ghost" onClick={() => run(async () => setPhotos({ name: r.name, ...await attendanceApi.photos(r.id) }))}>View</button></td>
                 </tr>
               ))}
@@ -120,6 +147,27 @@ export default function AttendanceAdmin() {
             </div>
           </>
         )}
+      </div>
+
+      <div className="emp-card">
+        <h3>Late comers</h3>
+        <input type="month" value={lateMonth} onChange={e => e.target.value && setLateMonth(e.target.value)} />
+        <div className="tw">
+          <table>
+            <thead><tr>{['Employee', 'ID', 'Role', 'Late days', 'Salary cut', 'Dates'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>
+              {lates.map(l => (
+                <tr key={l.id}>
+                  <td>{l.name}</td><td>{l.employeeId}</td><td>{l.jobRole}</td>
+                  <td><b>{l.lateCount}</b>{l.lateCount % 3 !== 0 && <small className="sub">{l.latesLeftBeforeCut} more = next cut</small>}</td>
+                  <td>{days(l.deductionDays)}</td>
+                  <td><small>{l.dates.map(d => `${dayLabel(d.date)} ${d.checkIn}`).join(' · ')}</small></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!lates.length && <p className="muted">No late check-ins in this month.</p>}
       </div>
 
       <div className="emp-card">

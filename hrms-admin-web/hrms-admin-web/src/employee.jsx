@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Routes, Route, NavLink, Navigate, Link, useLocation } from 'react-router-dom';
-import { Home, User, KeyRound, CalendarCheck, CheckSquare } from 'lucide-react';
+import { Home, User, KeyRound, CalendarCheck, CheckSquare, Coins, Leaf } from 'lucide-react';
+import { MyLeaves, LeaveTabs, TeamLeaderLeaves } from './leaves';
 import SelfAttendance from './selfAttendance';
+import { MyPayslips } from './payroll';
 import { selfApi } from './api/selfApi';
 import TaskCenter from './tasks';
 import NotificationBell from './notifications';
@@ -13,6 +15,8 @@ const NAV = [
   ['/', 'Home', Home],
   ['/tasks', 'Tasks', CheckSquare],
   ['/attendance', 'Attendance', CalendarCheck],
+  ['/leaves', 'Leaves', Leaf],
+  ['/payroll', 'My payroll', Coins],
   ['/profile', 'My profile', User],
   ['/password', 'Change password', KeyRound],
 ];
@@ -162,6 +166,19 @@ export default function EmployeeApp({ user, onLogout }) {
             } />
             <Route path="/tasks" element={<TaskCenter user={me} />} />
             <Route path="/attendance" element={<SelfAttendance />} />
+            <Route path="/leaves" element={
+              <>
+                <Head icon={Leaf} title="Leaves" text={`${me.gender === 'Female' ? 2 : 1} paid leave${me.gender === 'Female' ? 's' : ''} a month. Unused leaves do not carry forward.`} />
+                {me.jobRole === 'Department Head' ? <LeaveTabs />
+                  : me.jobRole === 'Team Leader' ? <TeamLeaderLeaves /> : <MyLeaves />}
+              </>
+            } />
+            <Route path="/payroll" element={
+              <>
+                <Head icon={Coins} title="My payroll" text="Your fixed monthly salary, late-coming deductions and payslips." />
+                <MyPayslips />
+              </>
+            } />
             <Route path="/profile" element={
               <>
                 <Head icon={User} title="My profile" text="Ask HR if any detail needs correcting." />
@@ -170,6 +187,7 @@ export default function EmployeeApp({ user, onLogout }) {
                     ['Full name', me.name],
                     ['Email', me.email],
                     ['Mobile', me.mobile],
+                    ['Gender', me.gender],
                     ['Employee ID', me.employeeId],
                     ['Designation', me.designation],
                     ['Role', me.jobRole],
