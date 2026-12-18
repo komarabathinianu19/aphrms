@@ -34,25 +34,19 @@ public class NotificationService {
     // SUPPORTED NOTIFICATION TYPES AND ROUTES
 
     private static final Map<String, String> ROUTES =
-        Map.of(
-
-            "MEETING", "/meetings",
-            "MEETING_REQUEST", "/meetings",
-
-            "LEAVE", "/leaves",
-
-            "ATTENDANCE", "/attendance",
-
-            "TASK", "/tasks",
-
-            "ANNOUNCEMENT", "/announcements",
-
-            "CALENDAR", "/calendar",
-
-            "EMPLOYEE", "/employees",
-
-            "WORK_UPDATE", "/updates",
-            "REPORT_RECEIVED", "/reports"
+        Map.ofEntries(
+            Map.entry("MEETING", "/meetings"),
+            Map.entry("MEETING_REQUEST", "/meetings"),
+            Map.entry("LEAVE", "/leaves"),
+            Map.entry("ATTENDANCE", "/attendance"),
+            Map.entry("TASK", "/tasks"),
+            Map.entry("ANNOUNCEMENT", "/announcements"),
+            Map.entry("CALENDAR", "/calendar"),
+            Map.entry("EMPLOYEE", "/employees"),
+            Map.entry("WORK_UPDATE", "/updates"),
+            Map.entry("REPORT_RECEIVED", "/reports"),
+            Map.entry("MISSED_CHECKOUT", "/attendance"),
+            Map.entry("EARLY_CHECKOUT", "/attendance")
         );
 
     public NotificationService(

@@ -1,8 +1,11 @@
+import { appConfirm } from './dialog';
 import { Fragment, useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { payrollApi, thisMonth, monthName } from './api/payrollApi';
+import { payslipPdf } from './payslipPdf';
+import Earnings from './earnings';
 
 // ---------- small helpers ----------
 
@@ -10,7 +13,7 @@ const inr = v => '₹' + Number(v || 0).toLocaleString('en-IN', { maximumFractio
 const rs = v => 'Rs. ' + Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const days = v => (Number(v) ? `${Number(v)} day${Number(v) === 1 ? '' : 's'}` : '-');
 const dayLabel = d => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
-const lateLine = d => `${dayLabel(d.date)} · ${d.checkIn} (${d.minutesLate} min after 10:15)`;
+const lateLine = d => `${dayLabel(d.date)} · ${d.checkIn} (${d.minutesLate} min after 10:15)${d.halfDay ? ' · half day' : ''}`;
 const isSuperAdmin = user => String(user?.role || '').toLowerCase() === 'superadmin';
 
 const toCsv = (name, rows) => {
@@ -51,50 +54,11 @@ async function sheetPdf(rows, month, who) {
   doc.save(`aurov-salary-${month}.pdf`);
 }
 
-async function payslipPdf(r) {
-  const doc = new jsPDF();
-  await addLogo(doc);
-  doc.setFontSize(16);
-  doc.text('AUROV HRMS - Payslip', 58, 18);
-  doc.setFontSize(10);
-  doc.text(`${monthName(r.month)} | Status: ${r.status}${r.paidAt ? ` (paid ${r.paidAt.slice(0, 10)})` : ' (month not paid yet, amounts may still change)'}`, 58, 25);
-  autoTable(doc, {
-    startY: 38,
-    theme: 'plain',
-    styles: { fontSize: 10 },
-    body: [['Name', r.name], ['Employee ID', r.employeeId], ['Role', r.jobRole], ['Days in month', r.daysInMonth], ['Days present', r.presentDays]],
-  });
-  autoTable(doc, {
-    startY: doc.lastAutoTable.finalY + 6,
-    head: [['Description', 'Amount']],
-    body: [
-      ['Monthly salary', rs(r.monthlySalary)],
-      [r.exempt ? 'Late-coming deduction (not applicable)' : `Late-coming deduction (${r.lateCount} late day${r.lateCount === 1 ? '' : 's'} = ${days(r.deductionDays)} x ${rs(r.perDaySalary)})`, `- ${rs(r.deduction)}`],
-    ],
-    foot: [['Net pay', rs(r.net)]],
-    headStyles: { fillColor: [0, 59, 99] },
-    footStyles: { fillColor: [57, 181, 74] },
-    styles: { fontSize: 10 },
-  });
-  if (r.lateDays.length) {
-    autoTable(doc, {
-      startY: doc.lastAutoTable.finalY + 6,
-      head: [['Late days', 'Check-in', 'Minutes after 10:15']],
-      body: r.lateDays.map(d => [dayLabel(d.date), d.checkIn, d.minutesLate]),
-      headStyles: { fillColor: [0, 59, 99] },
-      styles: { fontSize: 9 },
-    });
-  }
-  doc.setFontSize(8);
-  doc.text('Late rule: check-in after 10:15 is late; every 3 late days in a month cut half a day of salary. One day of pay = monthly salary / days in the month.', 14, 285);
-  doc.save(`payslip-${String(r.employeeId).replace(/[^\w-]/g, '') || 'staff'}-${r.month}.pdf`);
-}
-
 const Badge = ({ s }) => <span className={'b ' + String(s).toLowerCase()}>{String(s).toLowerCase()}</span>;
 
 const LateNote = ({ r }) => (r.exempt
   ? <small className="muted">No late rule</small>
-  : <>{r.lateCount}{r.lateCount > 0 && r.latesLeftBeforeCut < 3 && <small className="sub">{r.latesLeftBeforeCut} more = next cut</small>}</>);
+  : <>{r.lateCount}{r.halfDayCount > 0 && <small className="sub">+ {r.halfDayCount} half day(s)</small>}{r.lateCount > 0 && r.latesLeftBeforeCut < 3 && <small className="sub">{r.latesLeftBeforeCut} more = next cut</small>}</>);
 
 // ---------- every role: my payslips ----------
 
@@ -112,6 +76,7 @@ export function MyPayslips() {
   const cur = rows[0];
   return (
     <>
+      {Number(cur.monthlySalary) > 0 && <Earnings r={cur} />}
       <div className="emp-card">
         <h3>{monthName(cur.month)} {cur.status === 'Paid' ? '' : '(month to date)'}</h3>
         {Number(cur.monthlySalary) <= 0 && <p className="emp-err">Your monthly salary has not been set yet. Please contact HR.</p>}
@@ -119,13 +84,14 @@ export function MyPayslips() {
           <div><dt>Monthly salary</dt><dd>{inr(cur.monthlySalary)}</dd></div>
           <div><dt>Days present</dt><dd>{cur.presentDays}</dd></div>
           <div><dt>Late days</dt><dd>{cur.exempt ? 'Not applicable' : cur.lateCount}</dd></div>
-          <div><dt>Late-coming deduction</dt><dd>{cur.exempt ? '-' : `${inr(cur.deduction)} (${days(cur.deductionDays)})`}</dd></div>
+          <div><dt>Absent days</dt><dd>{cur.exempt ? 'Not applicable' : cur.absentCount || 0}</dd></div>
+          <div><dt>Salary deduction</dt><dd>{cur.exempt ? '-' : `${inr(cur.deduction)} (${days(cur.deductionDays)})`}</dd></div>
           <div><dt>Net pay</dt><dd><b>{inr(cur.net)}</b></dd></div>
           <div><dt>Status</dt><dd><Badge s={cur.status} /></dd></div>
         </dl>
         {!cur.exempt && cur.status !== 'Paid' && (
           <p className="muted" style={{ marginTop: 12 }}>
-            Check in by 10:15 to stay on time. {cur.latesLeftBeforeCut === 3 ? 'Every 3 late days cut half a day of salary.' : `${cur.latesLeftBeforeCut} more late day${cur.latesLeftBeforeCut === 1 ? '' : 's'} and half a day of salary will be cut.`}
+            Check in by 10:15 to stay on time. After 11:15, half a day is cut. {cur.latesLeftBeforeCut === 3 ? 'Every 3 late days cut half a day of salary.' : `${cur.latesLeftBeforeCut} more late day${cur.latesLeftBeforeCut === 1 ? '' : 's'} and half a day of salary will be cut.`}
             {' '}The final amount is fixed when payroll is paid.
           </p>
         )}
@@ -148,7 +114,9 @@ export function MyPayslips() {
                   <td><Badge s={r.status} /></td>
                   <td className="act">
                     {r.lateDays.length > 0 && <button className="link" onClick={() => setOpen(open === r.month ? null : r.month)}>Late days</button>}
-                    <button className="link" onClick={() => payslipPdf(r)}><Download size={13} /> PDF</button>
+                    {r.month < thisMonth()
+                      ? <button className="link" onClick={() => payslipPdf(r)}><Download size={13} /> PDF</button>
+                      : <small className="muted"> Payslip after month ends</small>}
                   </td>
                 </tr>
               ))}
@@ -190,7 +158,7 @@ function Sheet({ user }) {
 
   const payAll = () => run(async () => {
     const warn = month === thisMonth() ? `${monthName(month)} is not over yet, so late days can still be added. ` : '';
-    if (!window.confirm(`${warn}Mark payroll for ${monthName(month)} as paid? Paid months are locked and later salary edits will not change them.`)) return;
+    if (!(await appConfirm(`${warn}Mark payroll for ${monthName(month)} as paid? Paid months are locked and later salary edits will not change them.`))) return;
     const res = await payrollApi.pay(month, null);
     setMessage(`${res.paid} payslip${res.paid === 1 ? '' : 's'} marked paid.${res.skippedNoSalary ? ` ${res.skippedNoSalary} skipped because no salary is set.` : ''}`);
     await load();
@@ -206,13 +174,13 @@ function Sheet({ user }) {
   return (
     <>
       <div className="notice">
-        Salary is fixed when a person is added. Check-in after <b>10:15</b> is late; every <b>3</b> late days in a month cut <b>half a day</b> (6 late days = 1 day). One day = monthly salary ÷ days in the month. Super Admin has no late rule.
+        Salary is fixed when a person is added. Check-in after <b>10:15</b> is late; every <b>3</b> late days in a month cut <b>half a day</b> (6 late days = 1 day). Check-in after <b>11:15</b> cuts <b>half a day</b> by itself. One day = monthly salary ÷ days in the month. Super Admin has no late rule.
       </div>
       {error && <p className="emp-err" role="alert">{error}</p>}
       {message && <p className="lg-ok" role="status">{message}</p>}
 
       <div className="g5 g3s">
-        {[['Total net payroll', inr(total)], ['People', rows.length], ['Late deductions', inr(cut)], ['Pending', pending], ['Paid', rows.length - pending]].map(([k, v]) => (
+        {[['Total net payroll', inr(total)], ['People', rows.length], ['Deductions', inr(cut)], ['Pending', pending], ['Paid', rows.length - pending]].map(([k, v]) => (
           <div className="card stat" key={k} style={{ '--c': '#0875C1' }}><div><small>{k}</small><h1>{v}</h1></div></div>
         ))}
       </div>
@@ -242,7 +210,7 @@ function Sheet({ user }) {
                         </span>
                       : Number(r.monthlySalary) > 0 ? inr(r.monthlySalary) : <span className="b rejected">not set</span>}
                   </td>
-                  <td><LateNote r={r} /></td>
+                  <td><LateNote r={r} />{r.absentCount > 0 && <small className="sub">{r.absentCount} absent</small>}</td>
                   <td>{r.exempt ? '-' : Number(r.deduction) > 0 ? `${inr(r.deduction)} (${days(r.deductionDays)})` : '-'}</td>
                   <td><b>{inr(r.net)}</b></td>
                   <td><Badge s={r.status} /></td>
@@ -251,7 +219,7 @@ function Sheet({ user }) {
                     {canEdit(r) && r.status !== 'Paid' && edit?.actorId !== r.actorId && (
                       <button className="link" onClick={() => setEdit({ actorId: r.actorId, value: Number(r.monthlySalary) || '' })}>Edit salary</button>
                     )}
-                    <button className="link" onClick={() => payslipPdf(r)}>Payslip</button>
+                    {r.month < thisMonth() && <button className="link" onClick={() => payslipPdf(r)}>Payslip</button>}
                   </td>
                 </tr>
                 {open === r.actorId && (
@@ -269,7 +237,7 @@ function Sheet({ user }) {
 }
 
 export default function PayrollPage({ user }) {
-  const [tab, setTab] = useState('all');
+  const [tab, setTab] = useState('mine');
   return (
     <>
       <div className="bar" style={{ gap: 10, marginBottom: 16 }}>

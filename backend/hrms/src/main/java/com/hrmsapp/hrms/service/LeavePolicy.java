@@ -1,6 +1,5 @@
 package com.hrmsapp.hrms.service;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Collection;
@@ -8,7 +7,7 @@ import java.util.Collection;
 /**
  * Leave rules, kept in one place.
  *  - Women get 2 paid leaves a month, men 1. Unused leaves do not carry forward.
- *  - Tuesday (weekly off) and company holidays are not counted as leave.
+ *  - Weekly offs and company holidays marked in the calendar are not counted as leave.
  *  - Days above the monthly allowance are unpaid: one day of salary each.
  */
 public final class LeavePolicy {
@@ -17,7 +16,6 @@ public final class LeavePolicy {
 
     public static final String FEMALE = "Female";
     public static final String MALE = "Male";
-    public static final DayOfWeek WEEKLY_OFF = DayOfWeek.TUESDAY;
 
     /** someone whose gender is not recorded yet gets 1 until HR sets it */
     public static int monthlyQuota(String gender) {

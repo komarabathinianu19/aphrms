@@ -12,6 +12,7 @@ import { Trail } from './approvals';
 import AttendanceAdmin from './attendanceAdmin';
 import { attendanceApi } from './api/attendanceApi';
 import SelfAttendance from './selfAttendance';
+import { CheckoutApprovals } from './missedCheckout';
 import { api, today } from './api';
 export const useLoad = fn => { const [d, setD] = useState(null); const load = () => fn().then(setD); useEffect(() => { load(); }, []); return [d, load]; };
 export const csv = (name, rows) => { if (!rows.length) return; const k = Object.keys(rows[0]); const t = [k.join(','), ...rows.map(r => k.map(c => JSON.stringify(r[c] ?? '')).join(','))].join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv' })); a.download = name + '.csv'; a.click(); };
@@ -571,13 +572,13 @@ useEffect(() => {
 
       {/* CHECK IN / CHECK OUT FOR THE LOGGED-IN ADMIN */}
 
-      {tab === 'mine' && <SelfAttendance />}
+      {tab === 'mine' && <SelfAttendance showApprovals={false} />}
 
       {/* MISSED CHECK-OUT REQUESTS */}
 
       {tab === 'missed' && (
 
-        <AttendanceRequestPanel type="MISSED_CHECKOUT" />
+        <CheckoutApprovals kind="missed" />
 
       )}
 
@@ -585,7 +586,7 @@ useEffect(() => {
 
       {tab === 'early' && (
 
-        <AttendanceRequestPanel type="EARLY_CHECKOUT" />
+        <CheckoutApprovals kind="early" />
 
       )}
 

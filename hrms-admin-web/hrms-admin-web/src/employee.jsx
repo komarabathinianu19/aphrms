@@ -1,3 +1,4 @@
+import { HeaderAvatar, ProfilePage } from './profile';
 import MeetingsPage, {MeetingWidget} from './meetings';
 import { useEffect, useState } from 'react';
 import { Routes, Route, NavLink, Navigate, Link, useLocation } from 'react-router-dom';
@@ -149,7 +150,7 @@ export default function EmployeeApp({ user, onLogout }) {
           <b className="ttl">AUROV HRMS</b>
           <div className="hr" style={{ marginLeft: 'auto' }}>
             <NotificationBell key={`employee:${me.id}`} user={me} />
-            <span className="av">{initials}</span>
+            <HeaderAvatar initials={initials} />
             <div className="who"><b>{me.name}</b><small>{me.jobRole}</small></div>
             <button className="btn ghost" onClick={onLogout}>Log out</button>
           </div>
@@ -195,24 +196,7 @@ export default function EmployeeApp({ user, onLogout }) {
                 <MyPayslips />
               </>
             } />
-            <Route path="/profile" element={
-              <>
-                <Head icon={User} title="My profile" text="Ask HR if any detail needs correcting." />
-                <div className="emp-card">
-                  <Details items={[
-                    ['Full name', me.name],
-                    ['Email', me.email],
-                    ['Mobile', me.mobile],
-                    ['Gender', me.gender],
-                    ['Employee ID', me.employeeId],
-                    ['Designation', me.designation],
-                    ['Role', me.jobRole],
-                    ['Department', department],
-                    ['Joining date', date(me.joiningDate)],
-                  ]} />
-                </div>
-              </>
-            } />
+            <Route path="/profile" element={<ProfilePage />} />
             <Route path="/password" element={<ChangePassword />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

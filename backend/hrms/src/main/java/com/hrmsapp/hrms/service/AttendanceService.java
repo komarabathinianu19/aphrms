@@ -24,15 +24,22 @@ public class AttendanceService {
     private final OfficeLocationRepository offices;
     private final EmployeeRepository employees;
     private final UserRepository users;
+    private final MissedCheckoutService missed;
+    private final EarlyCheckoutService early;
+    private final CalendarService calendar;
 
     public AttendanceService(AttendanceRecordRepository records, FaceProfileRepository faces,
                              OfficeLocationRepository offices, EmployeeRepository employees,
-                             UserRepository users) {
+                             UserRepository users, MissedCheckoutService missed, EarlyCheckoutService early,
+                             CalendarService calendar) {
         this.records = records;
         this.faces = faces;
         this.offices = offices;
         this.employees = employees;
         this.users = users;
+        this.missed = missed;
+        this.early = early;
+        this.calendar = calendar;
     }
 
     /**
@@ -67,13 +74,21 @@ public class AttendanceService {
 
         // late-coming summary for the current month
         YearMonth ym = YearMonth.from(today);
-        int lates = exempt ? 0 : (int) records
-                .findLiteByEmployeeIdAndWorkDateBetweenOrderByWorkDate(employeeId, ym.atDay(1), ym.atEndOfMonth())
-                .stream().filter(r -> AttendancePolicy.isLate(r.getCheckInAt())).count();
+        List<AttendanceLite> month = exempt ? List.of() : workingDaysOnly(employeeId, ym, records
+                .findLiteByEmployeeIdAndWorkDateBetweenOrderByWorkDate(employeeId, ym.atDay(1), ym.atEndOfMonth()));
+        int lates = (int) month.stream().filter(r -> AttendancePolicy.countsAsLate(r.getCheckInAt())).count();
+        int halfDays = (int) month.stream().filter(r -> AttendancePolicy.isHalfDay(r.getCheckInAt())).count();
+        LocalTime time = LocalTime.now(ZONE);
+        boolean closed = !exempt && AttendancePolicy.isAfterClosing(time);
+        m.put("checkInOpen", exempt || (!AttendancePolicy.isBeforeCheckInOpens(time) && !closed));
+        m.put("checkOutOpen", !closed);
         m.put("exempt", exempt);
+        m.put("missed", missed.blocked(employeeId));
+        m.put("early", early.blocked(employeeId));
         m.put("policy", policy());
         m.put("monthLates", lates);
-        m.put("monthDeductionDays", AttendancePolicy.deductionDays(lates));
+        m.put("monthHalfDays", halfDays);
+        m.put("monthDeductionDays", AttendancePolicy.deductionDays(lates, halfDays));
         m.put("latesLeftBeforeCut", exempt ? null : AttendancePolicy.latesLeftBeforeCut(lates));
         return m;
     }
@@ -119,6 +134,22 @@ public class AttendanceService {
             throw new IllegalArgumentException("Register your face again with " + FACE_PHOTOS + " photos.");
         }
 
+        // timing window, checked first so the person is told straight away
+        if (!isExempt(employeeId)) {
+            LocalTime time = LocalTime.now(ZONE);
+            if ("IN".equals(type) && AttendancePolicy.isBeforeCheckInOpens(time)) {
+                throw new IllegalArgumentException("Check-in opens at 9:30 AM.");
+            }
+            if (AttendancePolicy.isAfterClosing(time)) {
+                throw new IllegalArgumentException(("IN".equals(type) ? "Check-in" : "Check-out")
+                        + " closed at 6:30 PM.");
+            }
+        }
+
+        if ("OUT".equals(type) && early.blocked(employeeId) != null) {
+            throw new IllegalArgumentException("Early check-out needs approval. Send your reason first.");
+        }
+
         checkCoordinates(lat, lng);
         if (accuracy == null || !(accuracy >= 0 && accuracy <= MAX_GPS_ERROR)) {
             throw new IllegalArgumentException(
@@ -147,6 +178,9 @@ public class AttendanceService {
         if ("IN".equals(type)) {
             if (r != null) {
                 throw new IllegalArgumentException("You have already checked in today.");
+            }
+            if (missed.blocked(employeeId) != null) {
+                throw new IllegalArgumentException("You did not check out last time. Send an explanation and wait for approval.");
             }
             r = new AttendanceRecord();
             r.employeeId = employeeId;
@@ -178,14 +212,16 @@ public class AttendanceService {
     public List<Map<String, Object>> day(LocalDate date) {
         LocalDate d = date == null ? LocalDate.now(ZONE) : date;
         Set<Long> exempt = exemptIds();
-        Map<Long, Integer> monthLates = monthLateCounts(YearMonth.from(d), exempt);
+        Map<Long, List<AttendanceLite>> monthLate = monthLateRecords(YearMonth.from(d), exempt);
         return records.findByWorkDateOrderByCheckInAt(d)
                 .stream().map(r -> {
                     Map<String, Object> m = row(r, exempt.contains(r.employeeId));
                     addEmployee(m, r.employeeId);
-                    int n = monthLates.getOrDefault(r.employeeId, 0);
-                    m.put("monthLates", n);
-                    m.put("monthDeductionDays", AttendancePolicy.deductionDays(n));
+                    List<AttendanceLite> list = monthLate.getOrDefault(r.employeeId, List.of());
+                    int half = halfDays(list);
+                    m.put("monthLates", list.size() - half);
+                    m.put("monthHalfDays", half);
+                    m.put("monthDeductionDays", AttendancePolicy.deductionDays(list.size() - half, half));
                     return m;
                 }).toList();
     }
@@ -195,20 +231,18 @@ public class AttendanceService {
     public List<Map<String, Object>> lateReport(String month) {
         YearMonth ym = month == null || month.isBlank() ? YearMonth.now(ZONE) : parseMonth(month);
         Set<Long> exempt = exemptIds();
-        Map<Long, List<AttendanceLite>> byActor = new LinkedHashMap<>();
-        for (AttendanceLite r : records.findLiteByWorkDateBetween(ym.atDay(1), ym.atEndOfMonth())) {
-            if (!exempt.contains(r.getEmployeeId()) && AttendancePolicy.isLate(r.getCheckInAt())) {
-                byActor.computeIfAbsent(r.getEmployeeId(), k -> new ArrayList<>()).add(r);
-            }
-        }
+        Map<Long, List<AttendanceLite>> byActor = monthLateRecords(ym, exempt);
         List<Map<String, Object>> out = new ArrayList<>();
         byActor.forEach((id, list) -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", id);
             addEmployee(m, id);
-            m.put("lateCount", list.size());
-            m.put("deductionDays", AttendancePolicy.deductionDays(list.size()));
-            m.put("latesLeftBeforeCut", AttendancePolicy.latesLeftBeforeCut(list.size()));
+            int half = halfDays(list);
+            int lates = list.size() - half;
+            m.put("lateCount", lates);
+            m.put("halfDayCount", half);
+            m.put("deductionDays", AttendancePolicy.deductionDays(lates, half));
+            m.put("latesLeftBeforeCut", AttendancePolicy.latesLeftBeforeCut(lates));
             m.put("dates", list.stream()
                     .sorted(Comparator.comparing(AttendanceLite::getWorkDate))
                     .map(r -> {
@@ -217,6 +251,7 @@ public class AttendanceService {
                         x.put("checkIn", r.getCheckInAt().toLocalTime()
                                 .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
                         x.put("minutesLate", AttendancePolicy.minutesLate(r.getCheckInAt()));
+                        x.put("halfDay", AttendancePolicy.isHalfDay(r.getCheckInAt()));
                         return x;
                     }).toList());
             out.add(m);
@@ -315,6 +350,7 @@ public class AttendanceService {
         m.put("outDistance", outDistance);
         m.put("late", !exempt && AttendancePolicy.isLate(in));
         m.put("minutesLate", exempt ? 0 : AttendancePolicy.minutesLate(in));
+        m.put("halfDay", !exempt && AttendancePolicy.isHalfDay(in));
         m.put("earlyOut", !exempt && AttendancePolicy.isEarlyOut(out));
         return m;
     }
@@ -332,14 +368,28 @@ public class AttendanceService {
         return actorId != null && actorId < 0 && exemptIds().contains(actorId);
     }
 
-    private Map<Long, Integer> monthLateCounts(YearMonth ym, Set<Long> exempt) {
-        Map<Long, Integer> counts = new HashMap<>();
+    /** every late check-in of the month (half days included), per person, without weekly offs and holidays */
+    private Map<Long, List<AttendanceLite>> monthLateRecords(YearMonth ym, Set<Long> exempt) {
+        Map<Long, List<AttendanceLite>> byActor = new LinkedHashMap<>();
         for (AttendanceLite r : records.findLiteByWorkDateBetween(ym.atDay(1), ym.atEndOfMonth())) {
             if (!exempt.contains(r.getEmployeeId()) && AttendancePolicy.isLate(r.getCheckInAt())) {
-                counts.merge(r.getEmployeeId(), 1, Integer::sum);
+                byActor.computeIfAbsent(r.getEmployeeId(), k -> new ArrayList<>()).add(r);
             }
         }
-        return counts;
+        byActor.replaceAll((id, list) -> workingDaysOnly(id, ym, list));
+        byActor.values().removeIf(List::isEmpty);
+        return byActor;
+    }
+
+    /** same rule as payroll: coming in late on a weekly off or holiday never cuts salary */
+    private List<AttendanceLite> workingDaysOnly(Long actorId, YearMonth ym, List<AttendanceLite> list) {
+        Long deptId = actorId < 0 ? null : employees.findById(actorId).map(Employee::getDeptId).orElse(null);
+        Set<LocalDate> off = calendar.daysOff(actorId, deptId, ym.atDay(1), ym.atEndOfMonth());
+        return list.stream().filter(r -> !off.contains(r.getWorkDate())).toList();
+    }
+
+    private static int halfDays(List<AttendanceLite> list) {
+        return (int) list.stream().filter(r -> AttendancePolicy.isHalfDay(r.getCheckInAt())).count();
     }
 
     private static YearMonth parseMonth(String month) {
@@ -352,6 +402,9 @@ public class AttendanceService {
 
     private static Map<String, Object> policy() {
         Map<String, Object> p = new LinkedHashMap<>();
+        p.put("checkInOpens", AttendancePolicy.CHECK_IN_OPENS.toString());
+        p.put("halfDayAfter", AttendancePolicy.HALF_DAY_AFTER.toString());
+        p.put("checkOutCloses", AttendancePolicy.CHECK_OUT_CLOSES.toString());
         p.put("officeStart", AttendancePolicy.OFFICE_START.toString());
         p.put("lateAfter", AttendancePolicy.LATE_AFTER.toString());
         p.put("officeEnd", AttendancePolicy.OFFICE_END.toString());

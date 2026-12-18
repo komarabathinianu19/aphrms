@@ -201,6 +201,7 @@ export default function NotificationBell({ user }) {
 
     let stopped = false;
     let running = false;
+    let seen = null;
 
     const refresh = async () => {
 
@@ -214,6 +215,9 @@ export default function NotificationBell({ user }) {
 
         if (!stopped && result && !actionLock.current) {
 
+          const ids = result.notifications.map(n => n.id).join(',');
+          if (seen !== null && ids !== seen) window.dispatchEvent(new Event('hrms:inbox-changed'));
+          seen = ids;
           setItems(result.notifications);
 
           setCount(result.unread);

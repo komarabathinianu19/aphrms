@@ -12,6 +12,8 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
     /** history list: no selfies, so the page loads quickly */
     List<AttendanceLite> findTop30LiteByEmployeeIdOrderByWorkDateDesc(Long employeeId);
 
+    Optional<AttendanceLite> findFirstLiteByEmployeeIdAndWorkDateBeforeOrderByWorkDateDesc(Long employeeId, LocalDate date);
+
     List<AttendanceRecord> findByWorkDateOrderByCheckInAt(LocalDate workDate);
 
     List<AttendanceLite> findLiteByWorkDateBetween(LocalDate from, LocalDate to);

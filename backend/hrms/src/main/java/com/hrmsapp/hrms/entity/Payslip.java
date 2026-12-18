@@ -62,6 +62,10 @@ public class Payslip {
     @Column(columnDefinition = "text")
     public String lateDetail;
 
+    /** comma separated yyyy-MM-dd; null on payslips paid before the absence rule */
+    @Column(columnDefinition = "text")
+    public String absentDetail;
+
     @Column(nullable = false, length = 20)
     public String status = "Paid";
 

@@ -19,6 +19,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
+import com.hrmsapp.hrms.repository.LeaveRequestRepository;
 
 /**
  * Monthly payroll for every role.
@@ -39,20 +40,25 @@ public class PayrollService {
     private static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
     private static final BigDecimal MAX_SALARY = new BigDecimal("9999999999.99");
     private static final DateTimeFormatter HM = DateTimeFormatter.ofPattern("HH:mm");
-    /** how many months "my payslips" goes back */
+    /** months "my payslips" goes back when no joining date is recorded */
     private static final int HISTORY_MONTHS = 6;
 
     private final AttendanceRecordRepository records;
     private final EmployeeRepository employees;
     private final UserRepository users;
     private final PayslipRepository payslips;
+    private final CalendarService calendar;
+    private final LeaveRequestRepository leaves;
 
     public PayrollService(AttendanceRecordRepository records, EmployeeRepository employees,
-                          UserRepository users, PayslipRepository payslips) {
+                          UserRepository users, PayslipRepository payslips, CalendarService calendar,
+                          LeaveRequestRepository leaves) {
+        this.leaves = leaves;
         this.records = records;
         this.employees = employees;
         this.users = users;
         this.payslips = payslips;
+        this.calendar = calendar;
     }
 
     // ---------------- who is calling ----------------
@@ -71,12 +77,13 @@ public class PayrollService {
     // ---------------- internal model ----------------
 
     private record Person(Long actorId, String name, String code, String jobRole, BigDecimal salary,
-                          boolean exempt, boolean adminAccount, Long deptId, LocalDate joined) {}
+                          boolean exempt, boolean adminAccount, Long deptId, LocalDate joined, String gender) {}
 
     private record LateDay(LocalDate date, String time, int minutes) {}
 
     private record Calc(BigDecimal salary, int daysInMonth, int presentDays, int lateCount, List<LateDay> lateDays,
-                        BigDecimal deductionDays, BigDecimal perDay, BigDecimal deduction, BigDecimal net) {}
+                        BigDecimal deductionDays, BigDecimal perDay, BigDecimal deduction, BigDecimal net,
+                        List<LocalDate> absent) {}
 
     private static boolean isSuper(String role) {
         return role != null && "SUPERADMIN".equalsIgnoreCase(role.trim());
@@ -89,13 +96,13 @@ public class PayrollService {
     private static Person person(Employee e) {
         return new Person(e.getId(), e.getName(), e.getEmployeeId(), e.getRole(),
                 e.getMonthlySalary() == null ? BigDecimal.ZERO : e.getMonthlySalary(),
-                false, false, e.getDeptId(), e.getJoiningDate());
+                false, false, e.getDeptId(), e.getJoiningDate(), e.getGender());
     }
 
     private static Person person(User u) {
         LocalDate joined = u.getCreatedAt() == null ? null : u.getCreatedAt().atZone(ZONE).toLocalDate();
         return new Person(-u.getId(), u.getName(), "-", isSuper(u.getRole()) ? "Super Admin" : "Admin",
-                u.getMonthlySalary(), isSuper(u.getRole()), true, null, joined);
+                u.getMonthlySalary(), isSuper(u.getRole()), true, null, joined, u.getGender());
     }
 
     private Person findPerson(Long actorId) {
@@ -128,17 +135,42 @@ public class PayrollService {
     private Calc calc(Person p, BigDecimal salary, YearMonth ym, List<AttendanceLite> mine) {
         int days = ym.lengthOfMonth();
         List<LateDay> lates = new ArrayList<>();
+        List<LocalDate> absent = List.of();
         if (!p.exempt()) {
+            // coming in late on a weekly off or holiday never cuts salary
+            Set<LocalDate> off = calendar.daysOff(p.actorId(), p.deptId(), ym.atDay(1), ym.atEndOfMonth());
             mine.stream()
+                    .filter(r -> !off.contains(r.getWorkDate()))
                     .sorted(Comparator.comparing(r -> r.getWorkDate()))
                     .filter(r -> AttendancePolicy.isLate(r.getCheckInAt()))
                     .forEach(r -> lates.add(new LateDay(r.getWorkDate(), r.getCheckInAt().toLocalTime().format(HM),
                             AttendancePolicy.minutesLate(r.getCheckInAt()))));
+            Set<LocalDate> present = new HashSet<>();
+            mine.forEach(r -> present.add(r.getWorkDate()));
+            absent = AttendancePolicy.absentDays(ym.atDay(1), ym.atEndOfMonth(), LocalDate.now(ZONE), p.joined(),
+                    off, present, paidLeave(p, ym, off));
         }
-        BigDecimal cutDays = AttendancePolicy.deductionDays(lates.size());
+        int half = (int) lates.stream().filter(PayrollService::isHalfDay).count();
+        int counted = lates.size() - half;
+        BigDecimal cutDays = AttendancePolicy.deductionDays(counted, half).add(BigDecimal.valueOf(absent.size()));
         BigDecimal perDay = AttendancePolicy.perDay(salary, days);
         BigDecimal cut = AttendancePolicy.deductionAmount(salary, days, cutDays);
-        return new Calc(salary, days, mine.size(), lates.size(), lates, cutDays, perDay, cut, salary.subtract(cut));
+        return new Calc(salary, days, mine.size(), counted, lates, cutDays, perDay, cut, salary.subtract(cut), absent);
+    }
+
+    /** approved leave days inside the monthly allowance; extra leave days are unpaid */
+    private Set<LocalDate> paidLeave(Person p, YearMonth ym, Set<LocalDate> off) {
+        return leaves.findByActorIdOrderByIdDesc(p.actorId()).stream()
+                .filter(l -> "Approved".equals(l.status))
+                .flatMap(l -> l.dateList().stream())
+                .filter(d -> YearMonth.from(d).equals(ym) && !off.contains(d))
+                .distinct().sorted()
+                .limit(LeavePolicy.monthlyQuota(p.gender()))
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    private static boolean isHalfDay(LateDay d) {
+        return AttendancePolicy.isHalfDay(d.date().atTime(java.time.LocalTime.parse(d.time())));
     }
 
     private Map<String, Object> view(Person p, String month, Calc c, String status, LocalDateTime paidAt, String paidBy) {
@@ -154,13 +186,17 @@ public class PayrollService {
         m.put("presentDays", c.presentDays());
         m.put("exempt", p.exempt());
         m.put("lateCount", c.lateCount());
+        m.put("halfDayCount", c.lateDays().size() - c.lateCount());
         m.put("lateDays", c.lateDays().stream().map(d -> {
             Map<String, Object> x = new LinkedHashMap<>();
             x.put("date", d.date().toString());
             x.put("checkIn", d.time());
             x.put("minutesLate", d.minutes());
+            x.put("halfDay", isHalfDay(d));
             return x;
         }).toList());
+        m.put("absentCount", c.absent().size());
+        m.put("absentDays", c.absent().stream().map(LocalDate::toString).toList());
         m.put("deductionDays", c.deductionDays());
         m.put("perDaySalary", c.perDay());
         m.put("deduction", c.deduction());
@@ -183,9 +219,11 @@ public class PayrollService {
                 }
             }
         }
-        Person p = new Person(s.actorId, s.name, s.employeeCode, s.jobRole, s.monthlySalary, exempt, s.actorId < 0, s.deptId, null);
+        Person p = new Person(s.actorId, s.name, s.employeeCode, s.jobRole, s.monthlySalary, exempt, s.actorId < 0, s.deptId, null, null);
         Calc c = new Calc(s.monthlySalary, s.daysInMonth, s.presentDays, s.lateCount, lates, s.deductionDays,
-                s.perDaySalary, s.deductionAmount, s.netPay);
+                s.perDaySalary, s.deductionAmount, s.netPay,
+                s.absentDetail == null || s.absentDetail.isBlank() ? List.of()
+                        : Arrays.stream(s.absentDetail.split(",")).map(LocalDate::parse).toList());
         return view(p, s.month, c, s.status, s.paidAt, s.paidBy);
     }
 
@@ -301,6 +339,7 @@ public class PayrollService {
             s.deductionAmount = c.deduction();
             s.netPay = c.net();
             s.lateDetail = encode(c.lateDays());
+            s.absentDetail = c.absent().stream().map(LocalDate::toString).collect(java.util.stream.Collectors.joining(","));
             s.status = "Paid";
             s.paidAt = LocalDateTime.now(ZONE).withNano(0);
             s.paidBy = paidBy;
@@ -353,10 +392,6 @@ public class PayrollService {
         Person p = findPerson(actorId);
         YearMonth now = YearMonth.now(ZONE);
         YearMonth first = p.joined() == null ? now.minusMonths(HISTORY_MONTHS - 1) : YearMonth.from(p.joined());
-        YearMonth floor = now.minusMonths(HISTORY_MONTHS - 1);
-        if (first.isBefore(floor)) {
-            first = floor;
-        }
         Map<String, Payslip> paid = new HashMap<>();
         payslips.findByActorId(actorId).forEach(s -> paid.put(s.month, s));
 

@@ -3,7 +3,6 @@ package com.hrmsapp.hrms.service;
 import com.hrmsapp.hrms.entity.Employee;
 import com.hrmsapp.hrms.entity.LeaveRequest;
 import com.hrmsapp.hrms.entity.User;
-import com.hrmsapp.hrms.repository.CalendarRepository;
 import com.hrmsapp.hrms.repository.EmployeeRepository;
 import com.hrmsapp.hrms.repository.LeaveRequestRepository;
 import com.hrmsapp.hrms.repository.UserRepository;
@@ -41,12 +40,12 @@ public class LeaveService {
     private final LeaveRequestRepository leaves;
     private final EmployeeRepository employees;
     private final UserRepository users;
-    private final CalendarRepository calendar;
+    private final CalendarService calendar;
     private final NotificationService notifications;
     private final long escalationMinutes;
 
     public LeaveService(LeaveRequestRepository leaves, EmployeeRepository employees, UserRepository users,
-                        CalendarRepository calendar, NotificationService notifications,
+                        CalendarService calendar, NotificationService notifications,
                         @Value("${app.leave.escalation-minutes:30}") long escalationMinutes) {
         this.leaves = leaves;
         this.employees = employees;
@@ -97,21 +96,14 @@ public class LeaveService {
 
     // ---------------- dates and balance ----------------
 
-    private Set<LocalDate> holidays(LocalDate from, LocalDate to) {
-        return calendar.overlapping(from, to).stream()
-                .filter(c -> "Holiday".equalsIgnoreCase(c.getType()))
-                .flatMap(c -> {
-                    LocalDate start = c.getDate().isBefore(from) ? from : c.getDate();
-                    LocalDate end = c.getEndDate() == null ? c.getDate() : c.getEndDate();
-                    if (end.isAfter(to)) end = to;
-                    return start.isAfter(end)
-                            ? java.util.stream.Stream.<LocalDate>empty()
-                            : start.datesUntil(end.plusDays(1));
-                })
-                .collect(Collectors.toSet());
+    /** the requested dates that really are leave: weekly offs and holidays marked later drop out */
+    private List<LocalDate> counted(LeaveRequest l) {
+        List<LocalDate> dates = l.dateList();
+        Set<LocalDate> off = calendar.daysOff(l.actorId, l.deptId, dates.get(0), dates.get(dates.size() - 1));
+        return dates.stream().filter(d -> !off.contains(d)).toList();
     }
 
-    private List<LocalDate> checkDates(List<LocalDate> raw) {
+    private List<LocalDate> checkDates(Actor a, List<LocalDate> raw) {
         if (raw == null || raw.isEmpty() || raw.stream().anyMatch(Objects::isNull)) {
             throw new IllegalArgumentException("Choose at least one leave date.");
         }
@@ -128,21 +120,18 @@ public class LeaveService {
         if (last.isAfter(today.plusDays(MAX_DAYS_AHEAD))) {
             throw new IllegalArgumentException("Leave can be applied up to " + MAX_DAYS_AHEAD + " days ahead.");
         }
-        Set<LocalDate> off = holidays(first, last);
+        Set<LocalDate> off = calendar.daysOff(a.actorId(), a.deptId(), first, last);
         for (LocalDate d : dates) {
-            if (d.getDayOfWeek() == LeavePolicy.WEEKLY_OFF) {
-                throw new IllegalArgumentException(d.format(DAY) + " is a Tuesday (weekly off). Remove it.");
-            }
             if (off.contains(d)) {
-                throw new IllegalArgumentException(d.format(DAY) + " is a company holiday. Remove it.");
+                throw new IllegalArgumentException(d.format(DAY) + " is a weekly off or company holiday. Remove it.");
             }
         }
         return dates;
     }
 
-    private static int taken(List<LeaveRequest> mine, YearMonth ym, String status) {
+    private int taken(List<LeaveRequest> mine, YearMonth ym, String status) {
         return mine.stream().filter(l -> status.equals(l.status))
-                .mapToInt(l -> LeavePolicy.daysIn(l.dateList(), ym)).sum();
+                .mapToInt(l -> LeavePolicy.daysIn(counted(l), ym)).sum();
     }
 
     private Map<String, Object> balance(Actor a, List<LeaveRequest> mine, YearMonth ym, int requested) {
@@ -165,13 +154,13 @@ public class LeaveService {
     }
 
     /** unpaid days in one request: earlier requests use the month's allowance first */
-    private static int unpaidDays(LeaveRequest target, List<LeaveRequest> sameActor, int quota) {
-        List<LocalDate> dates = target.dateList();
+    private int unpaidDays(LeaveRequest target, List<LeaveRequest> sameActor, int quota) {
+        List<LocalDate> dates = counted(target);
         int unpaid = 0;
         for (YearMonth ym : dates.stream().map(YearMonth::from).distinct().toList()) {
             int before = sameActor.stream()
                     .filter(l -> !"Rejected".equals(l.status) && l.id < target.id)
-                    .mapToInt(l -> LeavePolicy.daysIn(l.dateList(), ym)).sum();
+                    .mapToInt(l -> LeavePolicy.daysIn(counted(l), ym)).sum();
             unpaid += LeavePolicy.unpaid(before, LeavePolicy.daysIn(dates, ym), quota);
         }
         return unpaid;
@@ -202,7 +191,7 @@ public class LeaveService {
     @Transactional(readOnly = true)
     public Map<String, Object> preview(String principal, List<LocalDate> raw) {
         Actor a = actor(principal);
-        List<LocalDate> dates = checkDates(raw);
+        List<LocalDate> dates = checkDates(a, raw);
         List<LeaveRequest> mine = leaves.findByActorIdOrderByIdDesc(a.actorId());
         List<Map<String, Object>> months = perMonth(dates, (ym, n) -> balance(a, mine, ym, n));
         return Map.of(
@@ -219,7 +208,7 @@ public class LeaveService {
         if ("Super Admin".equals(a.role())) {
             throw new IllegalArgumentException("The Super Admin does not need to apply for leave.");
         }
-        List<LocalDate> dates = checkDates(raw);
+        List<LocalDate> dates = checkDates(a, raw);
         String why = reason == null ? "" : reason.trim();
         if (why.length() < 3 || why.length() > 500) {
             throw new IllegalArgumentException("Mention the reason for leave (3 to 500 characters).");
@@ -427,7 +416,7 @@ public class LeaveService {
         return dates.stream().map(d -> d.format(DAY)).collect(Collectors.joining(", "));
     }
 
-    private static Map<String, Object> view(LeaveRequest l, int unpaid, boolean canDecide) {
+    private Map<String, Object> view(LeaveRequest l, int unpaid, boolean canDecide) {
         List<LocalDate> dates = l.dateList();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", l.id);
@@ -438,7 +427,7 @@ public class LeaveService {
         m.put("dates", dates.stream().map(LocalDate::toString).toList());
         m.put("from", dates.get(0).toString());
         m.put("to", dates.get(dates.size() - 1).toString());
-        m.put("days", dates.size());
+        m.put("days", counted(l).size());
         m.put("unpaidDays", unpaid);
         m.put("emergency", l.emergency);
         m.put("reason", l.reason);

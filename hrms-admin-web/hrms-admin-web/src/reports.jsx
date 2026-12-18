@@ -1,3 +1,4 @@
+import { appConfirm } from './dialog';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
@@ -125,7 +126,7 @@ export default function Reports({ user }) {
         <div key={r.id} style={row}>
           <span>#{r.id} · {nice(r.scope)} · {r.from} to {r.to} · {box === 'received' ? `from ${r.senderName}` : r.recipientName || 'not sent'} · {nice(r.state)} · {(r.sentAt || r.generatedAt).slice(0, 16).replace('T', ' ')}</span>
           {r.state !== 'REVOKED' && <button className="btn ghost" onClick={() => show(r.id)}>Open</button>}
-          {box === 'sent' && r.state !== 'REVOKED' && <button className="btn ghost" onClick={() => window.confirm('Revoke access to this report for the recipient?') && act(r.id, 'revoke')}>Revoke</button>}
+          {box === 'sent' && r.state !== 'REVOKED' && <button className="btn ghost" onClick={async () => (await appConfirm('Revoke access to this report for the recipient?')) && act(r.id, 'revoke')}>Revoke</button>}
         </div>
       ))}
     </div>

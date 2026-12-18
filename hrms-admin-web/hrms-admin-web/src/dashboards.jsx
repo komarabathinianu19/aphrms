@@ -1,14 +1,15 @@
 import {MeetingWidget} from './meetings';
 import { Link } from 'react-router-dom';
 import { Users, Leaf, CalendarCheck, CheckSquare, Coins, FileText, Activity, Zap, UserPlus, ClipboardCheck, Check, X, ArrowRight, Crown, Network, Settings, ShieldCheck, ScrollText, Server, Layers, TrendingUp, Video, CalendarRange } from 'lucide-react';
-import { api, today } from './api';
+import { api } from './api';
 import { payrollApi, thisMonth } from './api/payrollApi';
+import { attendanceApi } from './api/attendanceApi';
 import { UpcomingCal } from './calendar';
 import { useLoad, inr } from './pages';
 const PAL = ['#39B54A', '#0875C1', '#14a3a3', '#8fd19a', '#003B63'];
 const mon = Array.from({ length: 6 }, (_, i) => { const d = new Date(); d.setMonth(d.getMonth() - 5 + i); return d.toLocaleString('en', { month: 'short' }); });
 const lakh = n => '₹' + (n / 1e5).toFixed(1) + 'L';
-const day = n => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+const day = n => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); };
 const Wait = () => <p className="muted">Loading…</p>;
 const monthShort = () => new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
@@ -28,12 +29,17 @@ const Hero = ({ greet, who, sub }) => { const h = new Date().getHours(); return 
 const Quick = ({ items, green }) => <div className={'qa' + (green ? ' green' : '')}>{items.map(([to, I, l]) => <Link key={l} to={to}><I size={22} />{l}</Link>)}</div>;
 const Feed = ({ rows }) => <div className="feed">{rows.slice(0, 4).map(x => <div key={x.id}><i /><span>{x.action}<small>{x.at}</small></span></div>)}{!rows.length && <p className="muted">No activity yet.</p>}</div>;
 
+/** the server returns one date per call, so fetch each of the last 7 days */
+const weekAttendance = async () => (await Promise.all([6, 5, 4, 3, 2, 1, 0].map(n => attendanceApi.day(day(n))))).flat();
+
 function useData() {
-  const [e, le] = useLoad(api.employees), [a] = useLoad(api.attendance), [l] = useLoad(api.leaves), [dp] = useLoad(api.departments), [tk] = useLoad(api.tasks), [py] = useLoad(() => payrollApi.sheet(thisMonth()).catch(() => []));
+  const [e, le] = useLoad(api.employees), [raw] = useLoad(weekAttendance), [l] = useLoad(api.leaves), [dp] = useLoad(api.departments), [tk] = useLoad(api.tasks), [py] = useLoad(() => payrollApi.sheet(thisMonth()).catch(() => []));
+  // rows carry the employee code and a late flag; add the id and status the cards use
+  const a = e && raw && raw.flatMap(r => { const u = e.find(x => x.employeeId === r.employeeId); return u ? [{ ...r, userId: u.id, status: r.late ? 'late' : 'present' }] : []; });
   return { e, le, a, l, dp, tk, py, ready: e && a && l && dp && tk && py };
 }
 const calc = ({ e, a, l, py }) => {
-  const t = today(), act = e.filter(x => x.active && x.regStatus === 'APPROVED'), td = a.filter(x => x.date === t);
+  const t = day(0), act = e.filter(x => x.active && x.regStatus === 'APPROVED'), td = a.filter(x => x.date === t);
   const present = td.filter(x => x.status === 'present').length, late = td.filter(x => x.status === 'late').length;
   const onLeave = l.filter(x => x.status === 'Approved' && x.from <= t && x.to >= t).length, absent = Math.max(act.length - present - late - onLeave, 0);
   const days = [6, 5, 4, 3, 2, 1, 0].map(day), pct = days.map(d => Math.round(a.filter(x => x.date === d && x.status !== 'absent').length / Math.max(act.length, 1) * 100));

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import './workLogs.css';
 
 const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8085/api').replace(/\/+$/, '');
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -72,78 +73,94 @@ export default function WorkLogs({ user }) {
   const setLink = (i, k, v) => setLinks(links.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const shown = data.logs.filter(l => (!status || l.status === status)
     && `${l.ownerName} ${l.title} ${l.description}`.toLowerCase().includes(search.toLowerCase()));
-  const stack = { display: 'grid', gap: 8, marginBottom: 16, minWidth: 0 };
-  const row = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
-
   return (
-    <div style={stack}>
+    <div className="wl">
+      <div className="wl-head">
+        <h2>Work updates</h2>
+        <p>Record what you finished, what is pending and what is blocking you.</p>
+      </div>
       {manager && (
-        <div style={row}>
+        <div className="wl-tabs">
           {[['mine', 'My work updates'], ['team', 'Department updates']].map(([k, label]) => (
-            <button key={k} className={tab === k ? 'btn' : 'btn ghost'} onClick={() => { setData({ logs: [] }); setTab(k); }}>{label}</button>
+            <button key={k} className={tab === k ? 'on' : ''} onClick={() => { setData({ logs: [] }); setTab(k); }}>{label}</button>
           ))}
         </div>
       )}
-      {error && <p role="alert" style={{ color: '#c0392b' }}>{error}</p>}
-      {notice && <p className="ok" role="status">{notice}</p>}
+      {error && <p className="wl-msg err" role="alert">{error}</p>}
+      {notice && <p className="wl-msg good" role="status">{notice}</p>}
 
       {tab === 'mine' && (
-        <div style={stack}>
-          <strong>New work update</strong>
-          <label>Work date <input type="date" max={today()} value={form.workDate} onChange={set('workDate')} /></label>
-          <input placeholder="Title" maxLength={200} value={form.title} onChange={set('title')} />
-          {FIELDS.map(([k, label]) => <textarea key={k} rows={2} maxLength={5000} placeholder={label} value={form[k]} onChange={set(k)} />)}
-          <div style={row}>
-            <select value={form.status} onChange={set('status')}>
-              <option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option><option value="BLOCKED">Blocked</option>
-            </select>
-            <select aria-label="Related task" value={form.taskId} onChange={set('taskId')}>
-              <option value="">No related task</option>
-              {myTasks.map(t => <option key={t.id} value={t.id}>#{t.id} {t.title}</option>)}
-            </select>
+        <div className="wl-card wl-form">
+          <h3>New work update</h3>
+          <div className="wl-three">
+            <label>Work date<input type="date" max={today()} value={form.workDate} onChange={set('workDate')} /></label>
+            <label>Status
+              <select value={form.status} onChange={set('status')}>
+                <option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option><option value="BLOCKED">Blocked</option>
+              </select>
+            </label>
+            <label>Related task
+              <select value={form.taskId} onChange={set('taskId')}>
+                <option value="">No related task</option>
+                {myTasks.map(t => <option key={t.id} value={t.id}>#{t.id} {t.title}</option>)}
+              </select>
+            </label>
           </div>
-          <label>Evidence (PDF, Excel, images)
+          <label>Title<input placeholder="Short summary of your work" maxLength={200} value={form.title} onChange={set('title')} /></label>
+          <div className="wl-two">
+            {FIELDS.map(([k, label]) => (
+              <label key={k} className={k === 'description' ? 'wide' : ''}>{label}
+                <textarea rows={3} maxLength={5000} value={form[k]} onChange={set(k)} />
+              </label>
+            ))}
+          </div>
+          <label className="wl-drop">Evidence (PDF, Excel, images)
             <input type="file" multiple accept=".pdf,.xls,.xlsx,.jpg,.jpeg,.png,.webp"
               onChange={e => { setFiles([...files, ...e.target.files]); e.target.value = ''; }} />
           </label>
           {files.map((f, i) => (
-            <div key={i} style={row}>
+            <div key={i} className="wl-row">
               <span>{f.name} ({kb(f.size)})</span>
               {f.type.startsWith('image/') && <img alt="" height="40" src={URL.createObjectURL(f)} onLoad={e => URL.revokeObjectURL(e.target.src)} />}
               <button className="btn ghost" onClick={() => setFiles(files.filter((_, j) => j !== i))}>Remove</button>
             </div>
           ))}
           {links.map((l, i) => (
-            <div key={i} style={row}>
+            <div key={i} className="wl-row">
               <input placeholder="Link title" value={l.title} onChange={e => setLink(i, 'title', e.target.value)} />
               <input placeholder="Google Sheets URL" value={l.url} onChange={e => setLink(i, 'url', e.target.value)} />
               <button className="btn ghost" onClick={() => setLinks(links.filter((_, j) => j !== i))}>Remove</button>
             </div>
           ))}
           {links.length > 0 && <small>Give your managers access to each sheet yourself in Google Sheets.</small>}
-          <div style={row}>
+          <div className="wl-actions">
             <button className="btn ghost" disabled={links.length >= 10} onClick={() => setLinks([...links, { title: '', url: '' }])}>Add Google Sheet</button>
             <button className="btn" disabled={busy} onClick={submit}>{busy ? 'Submitting…' : 'Submit update'}</button>
           </div>
         </div>
       )}
 
-      <div style={row}>
+      <h3 className="wl-title">{tab === 'team' ? 'Department updates' : 'My history'}</h3>
+      <div className="wl-filters">
         <input type="date" aria-label="From" value={range.from} onChange={e => e.target.value && setRange({ ...range, from: e.target.value })} />
         <input type="date" aria-label="To" value={range.to} onChange={e => e.target.value && setRange({ ...range, to: e.target.value })} />
-        <select value={status} onChange={e => setStatus(e.target.value)}>
+        <select aria-label="Status filter" value={status} onChange={e => setStatus(e.target.value)}>
           <option value="">All statuses</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option><option value="BLOCKED">Blocked</option>
         </select>
         <input placeholder={tab === 'team' ? 'Search employee or text' : 'Search'} value={search} onChange={e => setSearch(e.target.value)} />
       </div>
       {tab === 'team' && data.notSubmitted && (
-        <p>On {range.to}: {data.submitted} submitted, {data.notSubmitted.length} not submitted{data.notSubmitted.length ? ` (${data.notSubmitted.join(', ')})` : ''}{data.notRequired ? `, ${data.notRequired} not required (non-working day)` : ''}.</p>
+        <p className="wl-msg info">On {range.to}: {data.submitted} submitted, {data.notSubmitted.length} not submitted{data.notSubmitted.length ? ` (${data.notSubmitted.join(', ')})` : ''}{data.notRequired ? `, ${data.notRequired} not required (non-working day)` : ''}.</p>
       )}
-      {!shown.length && !error && <p>No work updates found.</p>}
+      {!shown.length && !error && <p className="wl-empty">No work updates found. Change the dates or status to see more.</p>}
       {shown.map(l => (
-        <details key={l.id} open={String(l.id) === linked}>
-          <summary>{l.workDate} · {tab === 'team' ? `${l.ownerName} · ` : ''}{l.title} · {l.status.replace('_', ' ')}</summary>
-          {FIELDS.map(([k, label]) => l[k] && <p key={k} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><b>{label}:</b> {l[k]}</p>)}
+        <details className="wl-item" key={l.id} open={String(l.id) === linked}>
+          <summary>
+            <span className="date">{l.workDate}</span>
+            <span className="name">{tab === 'team' ? `${l.ownerName}: ` : ''}{l.title}</span>
+            <span className={`wl-badge ${l.status}`}>{l.status.replace('_', ' ').toLowerCase()}</span>
+          </summary>
+          {FIELDS.map(([k, label]) => l[k] && <p key={k} className="wl-text"><b>{label}:</b> {l[k]}</p>)}
           {l.taskId && <p><b>Task:</b> #{l.taskId}</p>}
           {l.links.map((s, i) => <p key={i}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></p>)}
           {l.files.map(f => <button key={f.id} className="btn ghost" onClick={() => download(l, f)}>{f.fileName} ({kb(f.fileSize)})</button>)}

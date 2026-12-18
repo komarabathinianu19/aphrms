@@ -372,6 +372,10 @@ public class SecurityConfig {
                     "/api/leaves/**"
                 ).hasAnyRole("EMPLOYEE", "TEAM_LEADER", "HOD", "ADMIN", "SUPERADMIN")
 
+                // own profile and photo
+                .requestMatchers("/api/profile", "/api/profile/photo")
+                .hasAnyRole("EMPLOYEE", "TEAM_LEADER", "HOD", "ADMIN", "SUPERADMIN")
+
                 // everything else is for administrators only
                 .requestMatchers("/api/work-logs", "/api/work-logs/**", "/api/reports", "/api/reports/**")
                 .hasAnyRole("EMPLOYEE", "TEAM_LEADER", "HOD", "ADMIN", "SUPERADMIN")

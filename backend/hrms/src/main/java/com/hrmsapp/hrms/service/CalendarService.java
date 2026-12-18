@@ -85,6 +85,18 @@ public class CalendarService {
         for(Employee e:staff){String c=classification(day,entries.stream().filter(x->applicable(x,e.getId(),e.getDeptId())).toList(),settings);if(c.equals("WEEKLY_OFF")||c.equals("COMPANY_HOLIDAY"))result.add(e.getId());}
         return result;
     }
+    /**
+     * Weekly offs and company holidays for one person (negative id = Admin / Super Admin, company-wide entries only).
+     * These days are never leave and never count as late.
+     */
+    @Transactional(readOnly=true)
+    public Set<LocalDate> daysOff(Long actorId,Long deptId,LocalDate from,LocalDate to){
+        List<CalendarEntry> entries=events.overlapping(from,to).stream().filter(e->status(e).equals("PUBLISHED")).filter(e->actorId<0?scope(e).equals("ALL"):applicable(e,actorId,deptId)).toList();
+        List<CalendarSchedule> settings=schedules.findByEffectiveDateLessThanEqualOrderByEffectiveDateAsc(to);
+        Set<LocalDate> result=new HashSet<>();
+        for(LocalDate d=from;!d.isAfter(to);d=d.plusDays(1)){String c=classification(d,entries,settings);if(c.equals("WEEKLY_OFF")||c.equals("COMPANY_HOLIDAY"))result.add(d);}
+        return result;
+    }
     private static String clean(String s,int max){String v=s==null?"":s.trim();check(v.length()<=max,"Text exceeds maximum length of "+max);return v;}
     private void apply(CalendarEntry e,CalendarRequest r){
         check(r!=null,"Calendar details required");String title=clean(r.title(),200);check(!title.isBlank(),"Title is required");

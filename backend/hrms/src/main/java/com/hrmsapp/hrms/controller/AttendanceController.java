@@ -20,10 +20,50 @@ public class AttendanceController {
 
     public record Office(Double latitude, Double longitude, Integer radiusMeters) {}
 
-    private final AttendanceService service;
+    public record Explanation(String reason) {}
 
-    public AttendanceController(AttendanceService service) {
+    public record Decision(String status) {}
+
+    private final AttendanceService service;
+    private final com.hrmsapp.hrms.service.MissedCheckoutService missed;
+
+    private final com.hrmsapp.hrms.service.EarlyCheckoutService early;
+
+    public AttendanceController(AttendanceService service, com.hrmsapp.hrms.service.MissedCheckoutService missed,
+                                com.hrmsapp.hrms.service.EarlyCheckoutService early) {
         this.service = service;
+        this.missed = missed;
+        this.early = early;
+    }
+
+    @PostMapping("/api/employee/attendance/missed-checkout")
+    public Object explain(@RequestBody Explanation body, Authentication auth) {
+        return missed.explain(id(auth), body.reason());
+    }
+
+    @GetMapping("/api/employee/attendance/missed-checkout")
+    public Object missedRequests(Authentication auth) {
+        return missed.list(id(auth));
+    }
+
+    @PutMapping("/api/employee/attendance/missed-checkout/{requestId}")
+    public Object decide(@PathVariable Long requestId, @RequestBody Decision body, Authentication auth) {
+        return missed.decide(id(auth), requestId, body.status());
+    }
+
+    @PostMapping("/api/employee/attendance/early-checkout")
+    public Object explainEarly(@RequestBody Explanation body, Authentication auth) {
+        return early.explain(id(auth), body.reason());
+    }
+
+    @GetMapping("/api/employee/attendance/early-checkout")
+    public Object earlyRequests(Authentication auth) {
+        return early.list(id(auth));
+    }
+
+    @PutMapping("/api/employee/attendance/early-checkout/{requestId}")
+    public Object decideEarly(@PathVariable Long requestId, @RequestBody Decision body, Authentication auth) {
+        return early.decide(id(auth), requestId, body.status());
     }
 
     // employees (identity always comes from the login token)

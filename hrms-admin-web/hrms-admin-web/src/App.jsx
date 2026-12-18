@@ -1,3 +1,4 @@
+import { HeaderAvatar, ProfilePage } from './profile';
 import MeetingsPage from './meetings';
 
 
@@ -358,11 +359,7 @@ export default function App() {
 
             {/* USER AVATAR */}
 
-            <span className="av">
-
-              {initials}
-
-            </span>
+            <HeaderAvatar initials={initials} />
 
             {/* USER DETAILS */}
 
@@ -438,8 +435,9 @@ export default function App() {
 
             {/* CALENDAR */}
 
-            <Route
+            <Route path="/profile" element={<ProfilePage />} />
 
+              <Route
               path="/calendar"
 
               element={<CalendarPage />}

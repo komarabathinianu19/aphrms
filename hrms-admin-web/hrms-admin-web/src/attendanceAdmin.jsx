@@ -1,3 +1,4 @@
+import { appConfirm } from './dialog';
 import { useEffect, useState } from 'react';
 import { attendanceApi, getLocation, time } from './api/attendanceApi';
 
@@ -63,8 +64,8 @@ export default function AttendanceAdmin() {
     });
   };
 
-  const reset = face => {
-    if (!window.confirm(`Reset the registered face of ${face.name}?`)) return;
+  const reset = async face => {
+    if (!(await appConfirm(`Reset the registered face of ${face.name}?`))) return;
     run(async () => {
       await attendanceApi.resetFace(face.id);
       setFaces(await attendanceApi.faces());
@@ -104,8 +105,8 @@ export default function AttendanceAdmin() {
         <h3>Daily attendance</h3>
         <input type="date" value={date} onChange={e => setDate(e.target.value)} />
         <p className="muted">
-          Office time 10:00 · on time until 10:15 · {rows.filter(r => r.late).length} late on this date.
-          Every 3 late days in a month cut half a day of salary. Super Admin has no timing rule.
+          Office time 10:00 · check-in from 9:30 · on time until 10:15 · check-out until 6:30 PM · {rows.filter(r => r.late).length} late on this date.
+          Every 3 late days in a month cut half a day of salary; a check-in after 11:15 cuts half a day on its own. Super Admin has no timing rule.
         </p>
         <div className="tw">
           <table>
@@ -116,7 +117,7 @@ export default function AttendanceAdmin() {
                   <td>{r.name}</td><td>{r.employeeId}</td><td>{r.jobRole}</td>
                   <td>
                     {time(r.checkIn)} <small>({r.inDistance} m)</small>{' '}
-                    {r.late && <span className="b late">Late {r.minutesLate} min</span>}
+                    {r.late && <span className="b late">{r.halfDay ? 'Half day' : `Late ${r.minutesLate} min`}</span>}
                   </td>
                   <td>
                     {time(r.checkOut)} {r.outDistance != null && <small>({r.outDistance} m)</small>}{' '}
@@ -159,7 +160,7 @@ export default function AttendanceAdmin() {
               {lates.map(l => (
                 <tr key={l.id}>
                   <td>{l.name}</td><td>{l.employeeId}</td><td>{l.jobRole}</td>
-                  <td><b>{l.lateCount}</b>{l.lateCount % 3 !== 0 && <small className="sub">{l.latesLeftBeforeCut} more = next cut</small>}</td>
+                  <td><b>{l.lateCount}</b>{l.halfDayCount > 0 && <small className="sub">+ {l.halfDayCount} half day(s)</small>}{l.lateCount % 3 !== 0 && <small className="sub">{l.latesLeftBeforeCut} more = next cut</small>}</td>
                   <td>{days(l.deductionDays)}</td>
                   <td><small>{l.dates.map(d => `${dayLabel(d.date)} ${d.checkIn}`).join(' · ')}</small></td>
                 </tr>
