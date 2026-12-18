@@ -339,20 +339,6 @@ export default function NotificationBell({ user }) {
         );
       }
 
-      // const type = String(
-      //   item.type || ''
-      // ).toUpperCase();
-
-      // const route = TYPES[type]?.path;
-
-      // setOpen(false);
-
-      // // Only navigate to known internal routes
-
-      // if (route) {
-
-      //   navigate(route);
-      // }
 
 const type = String(
   item.type || ''

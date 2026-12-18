@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import './workLogs.css';
 
-const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8085/api').replace(/\/+$/, '');
+import { BASE } from './api/base';
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const daysAgo = n => new Date(Date.parse(today()) - n * 864e5).toISOString().slice(0, 10);
 const SHEET = /^https:\/\/docs\.google\.com\/spreadsheets\/d\//;
@@ -24,6 +24,7 @@ export default function WorkLogs({ user }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [data, setData] = useState({ logs: [] });
+  const [expanded, setExpanded] = useState(false);
   const [form, setForm] = useState(blank);
   const [files, setFiles] = useState([]);
   const [links, setLinks] = useState([]);
@@ -56,7 +57,7 @@ export default function WorkLogs({ user }) {
     try {
       await call('/work-logs', { method: 'POST', body });
       key.current = crypto.randomUUID?.() || String(Date.now() + Math.random());
-      setForm(blank()); setFiles([]); setLinks([]); setNotice('Work update submitted.'); load();
+      setExpanded(false); setForm(blank()); setFiles([]); setLinks([]); setNotice('Work update submitted.'); load();
     } catch (e) { setError(e.message); }
     setBusy(false);
   };
@@ -69,6 +70,13 @@ export default function WorkLogs({ user }) {
     } catch (e) { setError(e.message); }
   };
 
+  const showBlockers = form.status === 'BLOCKED';
+  const textField = ([key, label]) => (
+    <label key={key}>{label}
+      <textarea rows={3} maxLength={5000} value={form[key]}
+        onChange={e => setForm({ ...form, [key]: e.target.value })} />
+    </label>
+  );
   const set = k => e => setForm({ ...form, [k]: e.target.value });
   const setLink = (i, k, v) => setLinks(links.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const shown = data.logs.filter(l => (!status || l.status === status)
@@ -107,13 +115,14 @@ export default function WorkLogs({ user }) {
             </label>
           </div>
           <label>Title<input placeholder="Short summary of your work" maxLength={200} value={form.title} onChange={set('title')} /></label>
-          <div className="wl-two">
-            {FIELDS.map(([k, label]) => (
-              <label key={k} className={k === 'description' ? 'wide' : ''}>{label}
-                <textarea rows={3} maxLength={5000} value={form[k]} onChange={set(k)} />
-              </label>
-            ))}
-          </div>
+          {textField(FIELDS[0])}
+          {showBlockers && textField(['blockers', 'Blockers'])}
+          <details className="wl-details" open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
+            <summary>Optional details</summary>
+            <div className="wl-two">
+              {FIELDS.slice(1).filter(([key]) => !showBlockers || key !== 'blockers').map(textField)}
+            </div>
+          </details>
           <label className="wl-drop">Evidence (PDF, Excel, images)
             <input type="file" multiple accept=".pdf,.xls,.xlsx,.jpg,.jpeg,.png,.webp"
               onChange={e => { setFiles([...files, ...e.target.files]); e.target.value = ''; }} />

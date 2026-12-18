@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import { monthName, thisMonth } from './api/payrollApi';
 
-export const COMPANY = { name: 'AUROV PROJECTS', address: '1st Floor, Sanvi Yamuna Pride, Madhapur, Hyderabad - 500081', logo: '/company-logo.png' };
+export const COMPANY = { name: 'AUROV PROJECTS', address: '1st Floor, Sanvi Yamuna Pride, Madhapur, Hyderabad - 500081', logo: '/aurov-logo.png' };
 
 /** Basic 50%, HRA 25%, other allowances the rest (25%), so the three always add up to the salary */
 export function split(salary) {

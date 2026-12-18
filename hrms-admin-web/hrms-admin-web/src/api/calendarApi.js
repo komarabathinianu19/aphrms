@@ -1,4 +1,4 @@
-const BASE=(import.meta.env.VITE_API_URL||'http://localhost:8085/api').replace(/\/+$/,'');
+import { BASE } from './base';
 async function request(method,path,body,download=false){
   const token=localStorage.getItem('token');
   if(!token)throw new Error('Session expired. Please login again.');
@@ -14,12 +14,10 @@ export const calendarApi={
   calendar:()=>request('GET',''),
   calendarById:id=>request('GET',`/events/${encodeURIComponent(id)}`),
   upcomingCalendar:()=>request('GET','/upcoming'),
-  monthlyCalendar:(year,month)=>request('GET',`/month?${query({year,month})}`),
   range:(from,to,includeDraft=false)=>request('GET',`/events?${query({from,to,includeDraft})}`),
   workingDays:(from,to)=>request('GET',`/working-days?${query({from,to})}`),
   saveCalendar:form=>mutate(form.id?'PUT':'POST',form.id?`/events/${form.id}`:'/events',form),
   deleteCalendar:form=>mutate('POST',`/events/${form.id}/cancel`,{version:form.version}),
-  publish:form=>mutate('POST',`/events/${form.id}/publish`,{version:form.version}),
   publishYear:year=>mutate('POST',`/annual/${year}/publish`),
   schedule:()=>request('GET','/weekly-offs'),
   saveSchedule:form=>mutate('PUT','/weekly-offs',form),

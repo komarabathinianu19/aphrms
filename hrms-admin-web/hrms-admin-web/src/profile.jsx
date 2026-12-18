@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { Camera } from 'lucide-react';
 import './profile.css';
 
-const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8085/api').replace(/\/+$/, '');
+import { BASE } from './api/base';
 const DEPARTMENTS = { 1: 'Sales', 2: 'Legal', 3: 'Accounts', 4: 'Digital', 5: 'IT' };
 
 async function api(path = '', body, method = body ? 'PUT' : 'GET') {

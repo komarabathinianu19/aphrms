@@ -97,8 +97,8 @@ function AssignModal({ people, onClose, onSaved }) {
   };
 
   return (
-    <div className="ov">
-      <form className="modal urgent-task-modal" onSubmit={submit} aria-busy={saving}>
+    <div className="task-editor-wrap">
+      <form className="card urgent-task-modal task-editor" onSubmit={submit} aria-busy={saving}>
         <div className="task-modal-heading">
           <span className="task-heading-icon"><CheckSquare size={24} /></span>
           <div>
@@ -110,6 +110,7 @@ function AssignModal({ people, onClose, onSaved }) {
           </button>
         </div>
 
+        <div className="task-editor-grid">
         <label>Task title *
           <input required maxLength={200} value={form.title} onChange={set('title')}
             disabled={saving} placeholder="Enter task title" />
@@ -125,13 +126,7 @@ function AssignModal({ people, onClose, onSaved }) {
             ))}
           </select>
         </label>
-        {!people.length && <p className="err">There is nobody you can assign tasks to yet.</p>}
-
-        <label>Task instructions *
-          <textarea required rows={4} maxLength={5000} value={form.description}
-            onChange={set('description')} disabled={saving}
-            placeholder="Explain what needs to be done" />
-        </label>
+        {!people.length && <p className="err task-editor-wide">There is nobody you can assign tasks to yet.</p>}
 
         <label>Priority *
           <select value={form.priority} onChange={set('priority')} disabled={saving}>
@@ -145,6 +140,13 @@ function AssignModal({ people, onClose, onSaved }) {
             onChange={set('dueDate')} disabled={saving} />
         </label>
 
+        <label className="task-editor-wide">Task instructions *
+          <textarea required rows={4} maxLength={5000} value={form.description}
+            onChange={set('description')} disabled={saving}
+            placeholder="Explain what needs to be done" />
+        </label>
+
+        <div className="task-editor-wide">
         <label>PDF attachments <small className="task-optional">(optional, max 5, 10 MB each)</small></label>
         <input ref={fileInput} type="file" accept="application/pdf,.pdf" multiple hidden onChange={pick} />
         <button type="button" className="task-upload-area" disabled={saving || files.length >= 5}
@@ -170,7 +172,9 @@ function AssignModal({ people, onClose, onSaved }) {
           </div>
         )}
 
-        {error && <p className="err" role="alert">{error}</p>}
+        </div>
+        {error && <p className="err task-editor-wide" role="alert">{error}</p>}
+        </div>
 
         <div className="task-modal-footer">
           <button type="button" className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
@@ -522,13 +526,6 @@ export default function TaskCenter({ user }) {
       {error && <p className="err" role="alert">{error}</p>}
 
       {!loaded && !error && <p role="status">Loading tasks...</p>}
-      <Board
-        tasks={tasks}
-        showAssigner={tab !== 'assigned'}
-        showAssignee={tab === 'team'}
-        onOpen={setOpenId}
-      />
-
       {assigning && (
         <AssignModal
           people={people}
@@ -542,6 +539,13 @@ export default function TaskCenter({ user }) {
           }}
         />
       )}
+
+      <Board
+        tasks={tasks}
+        showAssigner={tab !== 'assigned'}
+        showAssignee={tab === 'team'}
+        onOpen={setOpenId}
+      />
 
       {openId && (
         <DetailsModal

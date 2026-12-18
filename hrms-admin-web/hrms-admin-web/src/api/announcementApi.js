@@ -1,4 +1,4 @@
-const BASE=(import.meta.env.VITE_API_URL||'http://localhost:8085/api').replace(/\/+$/,'');
+import { BASE } from './base';
 async function request(path,method='GET',body,blob=false){
   const token=localStorage.getItem('token'); if(!token)throw new Error('Your session has expired. Please log in again.');
   const multipart=body instanceof FormData;
@@ -9,11 +9,10 @@ async function request(path,method='GET',body,blob=false){
 const change=()=>window.dispatchEvent(new Event('hrms:announcements-changed'));
 async function mutate(path,method,body){const result=await request(path,method,body);change();return result;}
 export const announcementApi={
-  announcements:()=>request(''),announcementCount:()=>request('/count'),announcementById:(id,management=false)=>request(`/${id}?management=${management}`),
+  announcements:()=>request(''),announcementById:(id,management=false)=>request(`/${id}?management=${management}`),
   management:()=>request('/management'),options:()=>request('/audience'),preview:form=>request('/audience/preview','POST',form),
   saveAnnouncement:form=>mutate(form.id?`/${form.id}`:'',form.id?'PUT':'POST',form),
   action:(id,action,body={})=>mutate(`/${id}/${action}`,'POST',body),
-  deleteAnnouncement:(id,version)=>mutate(`/${id}?version=${version}`,'DELETE'),
   stats:id=>request(`/${id}/statistics`),history:id=>request(`/${id}/history`),
   upload:(id,file)=>{const body=new FormData();body.append('file',file);return mutate(`/${id}/attachments`,'POST',body);},
   remove:(id,fileId)=>mutate(`/${id}/attachments/${fileId}`,'DELETE'),

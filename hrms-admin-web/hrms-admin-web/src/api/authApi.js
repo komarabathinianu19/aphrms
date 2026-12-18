@@ -1,8 +1,5 @@
 
-const BASE = (
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:8085/api'
-).replace(/\/+$/, '');
+import { BASE } from './base';
 
 async function post(path, body) {
   let response;
@@ -40,10 +37,6 @@ export const authApi = {
   // SUPER ADMIN REGISTRATION
   requestAccess: data =>
     post('/auth/register', data),
-
-  // EMPLOYEE / TEAM LEADER / HEAD LOGIN
-  employeeLogin: data =>
-    post('/employee/login', data),
 
   // EMAIL AND PASSWORD LOGIN
   login: data =>

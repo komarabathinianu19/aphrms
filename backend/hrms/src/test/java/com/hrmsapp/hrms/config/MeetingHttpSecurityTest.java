@@ -107,12 +107,10 @@ class MeetingHttpSecurityTest {
         verify(service).getMeetings("a@test.invalid", null, null);
         verify(service).getMeetings("s@test.invalid", null, null);
     }
-    @Test void teamLeaderCanRsvpButCannotScheduleOrManage() throws Exception {
+    @Test void teamLeaderCannotRsvpScheduleOrManage() throws Exception {
         employeeToken("lead", 1L, "Team Leader");
-        when(service.respond("emp:1", 7L, "ACCEPTED", null)).thenReturn(Map.of("myRsvp", "ACCEPTED"));
-        mvc.perform(post("/api/meetings/7/rsvp").header("Authorization", "Bearer lead")
-                .contentType("application/json").content("{\"response\":\"ACCEPTED\"}"))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.myRsvp").value("ACCEPTED"));
+        mvc.perform(post("/api/meetings/7/rsvp").header("Authorization", "Bearer lead"))
+            .andExpect(status().isForbidden());
         mvc.perform(post("/api/meetings").header("Authorization", "Bearer lead")
                 .contentType("application/json").content("{}"))
             .andExpect(status().isForbidden());

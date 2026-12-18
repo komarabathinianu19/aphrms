@@ -1,7 +1,4 @@
-const BASE = (
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:8085/api'
-).replace(/\/+$/, '');
+import { BASE } from './base';
 
 async function request(method, path, body) {
 
@@ -86,11 +83,6 @@ export const employeeApi = {
   employees: () =>
     request('GET', '/employees'),
 
-  // GET SINGLE EMPLOYEE
-
-  getEmployee: id =>
-    request('GET', `/employees/${id}`),
-
   // ADD OR EDIT EMPLOYEE
 
   saveEmployee: async employee => {
@@ -145,29 +137,4 @@ export const employeeApi = {
 
     return saved;
   },
-
-  // ACTIVATE OR DEACTIVATE EMPLOYEE
-
-  changeStatus: async (id, active) => {
-
-    const result = await request(
-
-      'PATCH',
-
-      `/employees/${id}/status`,
-
-      { active }
-
-    );
-
-    notifyEmployeeChange();
-
-    return result;
-  },
-
-  // COMMON DASHBOARD SUMMARY
-
-  employeeSummary: () =>
-    request('GET', '/employees/summary'),
-
 };

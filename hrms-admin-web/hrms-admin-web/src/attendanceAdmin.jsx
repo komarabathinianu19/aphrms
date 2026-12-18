@@ -1,25 +1,23 @@
+import { Link } from 'react-router-dom';
 import { appConfirm } from './dialog';
 import { useEffect, useState } from 'react';
-import { attendanceApi, getLocation, time } from './api/attendanceApi';
+import { attendanceApi, time } from './api/attendanceApi';
 
 const todayInIndia = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const dayLabel = d => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 const days = v => (Number(v) ? `${Number(v)} day${Number(v) === 1 ? '' : 's'}` : '-');
 
 export default function AttendanceAdmin() {
-  const [office, setOffice] = useState({ latitude: '', longitude: '', radiusMeters: 200 });
   const [date, setDate] = useState(todayInIndia);
   const [rows, setRows] = useState([]);
   const [faces, setFaces] = useState([]);
   const [lateMonth, setLateMonth] = useState(() => todayInIndia().slice(0, 7));
   const [lates, setLates] = useState([]);
   const [photos, setPhotos] = useState(null);
-  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   const run = async work => {
     setError('');
-    setMessage('');
     try {
       await work();
     } catch (e) {
@@ -29,8 +27,6 @@ export default function AttendanceAdmin() {
 
   useEffect(() => {
     run(async () => {
-      const saved = await attendanceApi.office();
-      if (saved.radiusMeters) setOffice(saved);
       setFaces(await attendanceApi.faces());
     });
   }, []);
@@ -46,24 +42,6 @@ export default function AttendanceAdmin() {
     if (lateMonth) run(async () => setLates(await attendanceApi.late(lateMonth)));
   }, [lateMonth]);
 
-  const useHere = () => run(async () => {
-    const c = await getLocation();
-    setOffice(o => ({ ...o, latitude: c.latitude, longitude: c.longitude }));
-    setMessage(`Location read (accurate to about ${Math.round(c.accuracy)} m). Press Save.`);
-  });
-
-  const save = event => {
-    event.preventDefault();
-    run(async () => {
-      await attendanceApi.saveOffice({
-        latitude: Number(office.latitude),
-        longitude: Number(office.longitude),
-        radiusMeters: Number(office.radiusMeters),
-      });
-      setMessage('Office location saved.');
-    });
-  };
-
   const reset = async face => {
     if (!(await appConfirm(`Reset the registered face of ${face.name}?`))) return;
     run(async () => {
@@ -72,34 +50,10 @@ export default function AttendanceAdmin() {
     });
   };
 
-  const field = (key, label) => (
-    <label>
-      {label}
-      <input
-        type="number"
-        step="any"
-        required
-        value={office[key]}
-        onChange={e => setOffice({ ...office, [key]: e.target.value })}
-      />
-    </label>
-  );
-
   return (
     <>
       {error && <p className="emp-err" role="alert">{error}</p>}
-      {message && <p className="lg-ok" role="status">{message}</p>}
-
-      <form className="emp-card emp-form" onSubmit={save}>
-        <h3>Office location</h3>
-        {field('latitude', 'Latitude')}
-        {field('longitude', 'Longitude')}
-        {field('radiusMeters', 'Allowed radius (metres)')}
-        <div className="selfie-actions">
-          <button type="button" className="btn ghost" onClick={useHere}>Use my current location</button>
-          <button className="btn">Save</button>
-        </div>
-      </form>
+      <div className="bar"><Link className="btn ghost" to="/settings">Office location settings</Link></div>
 
       <div className="emp-card">
         <h3>Daily attendance</h3>

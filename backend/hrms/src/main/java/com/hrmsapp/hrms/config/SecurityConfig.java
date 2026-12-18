@@ -162,7 +162,7 @@ public class SecurityConfig {
                 // 4. MEETING MANAGEMENT
                 // ==================================
 
-                // Scheduling and organizer-only mutations. RSVP and recipient reads remain available to all five roles.
+                // Scheduling and organizer-only mutations. Recipient reads remain available to all five roles.
                 .requestMatchers(HttpMethod.POST, "/api/meetings", "/api/meetings/preview",
                     "/api/meetings/series", "/api/meetings/series/preview", "/api/meetings/requests/*/convert",
                     "/api/meetings/*/attachments", "/api/meetings/*/actions", "/api/meetings/*/actions/*/task")
@@ -178,12 +178,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/meetings/requests").hasRole("EMPLOYEE")
                 .requestMatchers(HttpMethod.PUT, "/api/meetings/requests/*").hasAnyRole("EMPLOYEE", "HOD")
                 // Read routes (including dashboard, calendar and report consumers)
-                // and an invitee's own RSVP must not inherit organizer permissions.
+                // must not inherit organizer permissions.
                 .requestMatchers(HttpMethod.GET, "/api/meetings", "/api/meetings/*",
                     "/api/meetings/report", "/api/meetings/requests", "/api/meetings/requests/managers", "/api/meetings/*/attachments",
                     "/api/meetings/*/attachments/*", "/api/meetings/*/actions")
-                    .hasAnyRole("ADMIN", "SUPERADMIN", "HOD", "TEAM_LEADER", "EMPLOYEE")
-                .requestMatchers(HttpMethod.POST, "/api/meetings/*/rsvp")
                     .hasAnyRole("ADMIN", "SUPERADMIN", "HOD", "TEAM_LEADER", "EMPLOYEE")
                 .requestMatchers("/api/meetings", "/api/meetings/**").denyAll()
 
@@ -276,7 +274,7 @@ public class SecurityConfig {
 
 .requestMatchers(HttpMethod.GET, "/api/announcements/management", "/api/announcements/audience", "/api/announcements/*/statistics", "/api/announcements/*/history").hasAnyRole("ADMIN", "SUPERADMIN")
 .requestMatchers(HttpMethod.GET, "/api/announcements", "/api/announcements/**").hasAnyRole("ADMIN", "SUPERADMIN", "HOD", "TEAM_LEADER", "EMPLOYEE")
-.requestMatchers(HttpMethod.POST, "/api/announcements/*/read", "/api/announcements/*/acknowledge").hasAnyRole("ADMIN", "SUPERADMIN", "HOD", "TEAM_LEADER", "EMPLOYEE")
+.requestMatchers(HttpMethod.POST, "/api/announcements/*/read").hasAnyRole("ADMIN", "SUPERADMIN", "HOD", "TEAM_LEADER", "EMPLOYEE")
 .requestMatchers(HttpMethod.POST, "/api/announcements", "/api/announcements/**").hasAnyRole("ADMIN", "SUPERADMIN")
 .requestMatchers(HttpMethod.PUT, "/api/announcements/**").hasAnyRole("ADMIN", "SUPERADMIN")
 .requestMatchers(HttpMethod.DELETE, "/api/announcements/**").hasAnyRole("ADMIN", "SUPERADMIN")

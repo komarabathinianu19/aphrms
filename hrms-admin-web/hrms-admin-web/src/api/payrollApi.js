@@ -1,7 +1,5 @@
 // Payroll requests (real backend). Identity always comes from the login token.
-const BASE = (
-  import.meta.env.VITE_API_URL || 'http://localhost:8085/api'
-).replace(/\/+$/, '');
+import { BASE } from './base';
 
 async function request(method, path, body) {
   let response;

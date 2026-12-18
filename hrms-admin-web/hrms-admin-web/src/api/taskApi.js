@@ -1,8 +1,5 @@
 
-const BASE = (
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:8085/api'
-).replace(/\/+$/, '');
+import { BASE } from './base';
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -261,12 +258,6 @@ export const taskApi = {
     return data;
   },
 
-  // PROGRESS LOG OF A TASK
-
-  taskUpdates(id) {
-    return request(`/tasks/${id}/updates`);
-  },
-
   // POST A WORK UPDATE (assignee only). status optional: IN_PROGRESS | COMPLETED
 
   async addTaskUpdate(id, message, status, evidence = {}) {
@@ -301,32 +292,6 @@ export const taskApi = {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  },
-
-  // GET ACTIVE EMPLOYEES
-
-  async taskEmployees() {
-
-    const data = await request('/tasks/employees');
-
-    if (!Array.isArray(data)) {
-
-      throw new Error(
-        'Invalid employee response.'
-      );
-
-    }
-
-    return data;
-
-  },
-
-  // GET TASK SUMMARY
-
-  taskSummary() {
-
-    return request('/tasks/summary');
-
   },
 
   // GET SINGLE TASK
@@ -479,18 +444,6 @@ export const taskApi = {
     notifyChange();
 
     return saved;
-
-  },
-
-  // GET TASK ATTACHMENTS
-
-  taskAttachments(taskId) {
-
-    return request(
-
-      `/tasks/${taskId}/attachments`
-
-    );
 
   },
 

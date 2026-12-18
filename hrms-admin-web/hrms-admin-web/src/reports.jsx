@@ -2,7 +2,7 @@ import { appConfirm } from './dialog';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
-const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8085/api').replace(/\/+$/, '');
+import { BASE } from './api/base';
 const PERIODS = ['TODAY', 'YESTERDAY', 'THIS_WEEK', 'LAST_WEEK', 'THIS_MONTH', 'LAST_MONTH', 'THIS_QUARTER', 'LAST_QUARTER', 'CUSTOM'];
 const nice = s => s.charAt(0) + s.slice(1).toLowerCase().replaceAll('_', ' ');
 

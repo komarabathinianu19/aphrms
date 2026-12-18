@@ -1785,3 +1785,23 @@ header .btn{white-space:nowrap}
 
 /* Centralized company calendar */
 .company-cal .card{min-width:0}.company-cal .calbar{align-items:flex-end}.company-cal .calbar label{min-width:110px}.company-cal .calbar .btn{align-self:flex-end;min-height:38px}.company-cal-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.company-cal-scroll{overflow-x:auto}.company-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(90px,1fr));gap:5px;min-width:665px}.company-cal-day{min-height:104px;border:1px solid var(--line);border-radius:9px;padding:7px;display:flex;flex-direction:column;gap:5px;min-width:0;background:#fff}.company-cal-day.is-today{outline:2px solid var(--blue);outline-offset:-2px}.company-cal-day.is-off{background:#fff6f4}.company-cal-class{font-size:10px;font-weight:700;color:var(--mut)}.company-cal-event{background:color-mix(in srgb,var(--event-color) 10%,white);color:var(--event-color);border:0;border-left:3px solid var(--event-color);border-radius:5px;padding:5px 6px;font:inherit;font-size:12px;font-weight:600;overflow-wrap:anywhere;text-align:left;cursor:pointer}.company-cal-event:focus-visible{outline:2px solid var(--blue)}.company-cal-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:15px}.company-cal-modal{max-width:620px;max-height:90vh;overflow-y:auto}.company-cal-form{display:grid;gap:12px}.company-cal-form textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:10px;resize:vertical}.company-cal-form .cal-check{flex-direction:row;align-items:center;gap:8px}.company-cal-options{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.company-cal-history{border-bottom:1px solid var(--line);padding:8px 0}.company-cal-history pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#f4f9fc;padding:6px}.company-cal-details h2{margin:0}.company-cal-details p{overflow-wrap:anywhere}@media(max-width:600px){.company-cal-modal{max-height:94vh}.company-cal .calbar label{flex:1}.company-cal .row2{grid-template-columns:1fr}.company-cal-day{min-height:90px}}
+
+.overview-stats,.overview-panels {display:grid;gap:16px;margin-bottom:16px}
+.overview-stats {grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.overview-panels {grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr))}
+.overview-stats .card,.overview-panels .card {margin:0;min-width:0}
+.overview-stats .stat>div {min-width:0;overflow-wrap:anywhere}
+.overview-panels .tw {overflow-x:auto}
+
+/* Task assignment editor: inline panel matching meeting and announcement editors. */
+.task-editor-wrap { width:100%; min-width:0; margin: 0 0 16px; }
+.urgent-task-modal.task-editor { width:100%; max-width:none; max-height:none; overflow:visible; padding:22px; border-radius:12px; border:1px solid #dce4e8; background:#fff; box-sizing:border-box; container-type:inline-size; }
+.task-editor .task-modal-heading { margin-bottom:0; padding-bottom:14px; }
+.task-editor-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.task-editor-grid > * { min-width:0; }
+.task-editor-grid label { margin:0; }
+.task-editor-wide { grid-column:1/-1; }
+.task-editor-wide > label { margin-bottom:8px; }
+.task-editor .task-modal-footer { margin-top:0; padding-top:14px; flex-wrap:wrap; }
+.task-editor .task-upload-area { width:100%; box-sizing:border-box; }
+@container (max-width:590px) { .task-editor-grid { grid-template-columns:minmax(0,1fr); } .task-editor .task-modal-footer .btn { flex:1; } }

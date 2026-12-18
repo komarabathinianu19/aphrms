@@ -1,7 +1,5 @@
 // Requests made by a logged-in employee
-const BASE = (
-  import.meta.env.VITE_API_URL || 'http://localhost:8085/api'
-).replace(/\/+$/, '');
+import { BASE } from './base';
 
 async function request(method, path, body) {
   let response;

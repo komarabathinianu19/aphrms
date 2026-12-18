@@ -36,8 +36,6 @@ public class MeetingController {
  @GetMapping("/{id}") public Object detail(Authentication a,@PathVariable Long id){return service.detail(a.getName(),id);}
  @PostMapping @ResponseStatus(HttpStatus.CREATED) public Object create(Authentication a,@RequestBody MeetingRequest r){return service.createMeeting(r,a.getName());}
  @PutMapping("/{id}") public Object update(Authentication a,@PathVariable Long id,@RequestBody MeetingRequest r){return service.updateMeeting(id,r,a.getName());}
- public record Response(String response,String reason){}
- @PostMapping("/{id}/rsvp") public Object respond(Authentication a,@PathVariable Long id,@RequestBody Response r){return service.respond(a.getName(),id,r.response(),r.reason());}
  public record Cancellation(String reason){}
  @PatchMapping("/{id}/{action:start|complete|cancel}") public Object transition(Authentication a,@PathVariable Long id,@PathVariable String action,@RequestBody(required=false) Cancellation r){return service.transition(a.getName(),id,action,r==null?null:r.reason());}
  public record Attendance(String participantKey,String status,String remarks){}

@@ -42,3 +42,6 @@
 .wl-badge.COMPLETED{background:#e8f7ea;color:#1f6b2c}
 .wl-badge.BLOCKED{background:#fdecea;color:#a52a1f}
 @media(max-width:760px){.wl{padding:16px 12px}.wl-three,.wl-two,.wl-filters{grid-template-columns:minmax(0,1fr)}}
+
+.wl-details summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--blue)}
+.wl-details[open] summary{margin-bottom:12px}

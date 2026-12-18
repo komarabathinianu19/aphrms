@@ -1,4 +1,4 @@
-const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8085/api').replace(/\/+$/, '');
+import { BASE } from './base';
 
 async function request(method, path, body) {
   let response;
@@ -28,5 +28,4 @@ export const leaveApi = {
   apply: body => request('POST', '', body),
   list: () => request('GET', ''),
   decide: (id, status) => request('PATCH', `/${id}/status`, { status }),
-  setAdminGender: (userId, gender) => request('PUT', `/gender/${userId}`, { gender }),
 };

@@ -1,10 +1,7 @@
 import { HeaderAvatar, ProfilePage } from './profile';
 import MeetingsPage from './meetings';
 
-
-
 import { useState, useEffect } from 'react';
-
 import {
   Routes,
   Route,
@@ -13,7 +10,6 @@ import {
   useNavigate,
   useLocation,
 } from 'react-router-dom';
-
 import {
   Home,
   Users,
@@ -32,16 +28,12 @@ import {
   CalendarDays,
   CalendarRange,
 } from 'lucide-react';
-
-import * as P from './pages';
-
-import * as D from './dashboards';
-
-import * as P2 from './pages2';
-
+import { Employees, Attendance, Admins } from './pages';
+import { OfficeSettings } from './officeSettings';
+import { SuperDash, AdminDash } from './dashboards';
+import { Banner, Departments } from './departments';
 import { CalendarPage } from './calendar';
 import { AnnouncementPage, AnnouncementWidget } from './announcements';
-
 import Login from './login';
 import EmployeeApp from './employee';
 import TaskCenter from './tasks';
@@ -49,78 +41,46 @@ import WorkLogs from './workLogs';
 import Reports from './reports';
 import { LeaveApprovals, LeaveTabs } from './leaves';
 import PayrollPage from './payroll';
-
-// NEW NOTIFICATION COMPONENT
-
 import NotificationBell from './notifications';
-
 // ==========================================
 // SIDEBAR NAVIGATION
 // ==========================================
-
 const NAV = [
-
   ['/', 'Dashboard', Home],
-
   ['/employees', 'Employees', Users],
-
   ['/tasks', 'Tasks', CheckSquare],
-
   ['/attendance', 'Attendance', CalendarCheck],
-
   ['/leaves', 'Leaves', Leaf],
-
   ['/updates', 'Work updates', Layers],
   ['/reports', 'Reports', Layers],
-
   ['/calendar', 'Calendar', CalendarRange],
-
   ['/meetings', 'Meetings', Video],
-
   ['/announcements', 'Announcements', Megaphone],
-
   ['/departments', 'Departments', Network],
-
   ['/payrolls', 'Payrolls', Coins],
-
   ['/settings', 'Settings', Cog],
-
   ['/admins', 'Admins', ShieldCheck, 1],
-
 ];
-
 // ==========================================
 // MAIN APPLICATION
 // ==========================================
-
 export default function App() {
-
   const [user, setUser] = useState(() =>
-
     JSON.parse(
       localStorage.getItem('user') || 'null'
     )
   );
-
   const [q, setQ] = useState('');
-
   const nav = useNavigate();
-
   const loc = useLocation();
-
   const [menu, setMenu] = useState(false);
-
   useEffect(() => { setMenu(false); }, [loc.pathname]);
-
   // ========================================
   // LOGIN SCREEN
   // ========================================
-
   if (!user) {
-
     return <Login setUser={setUser} />;
   }
-
   if (user.role === 'employee') {
     return (
       <EmployeeApp
@@ -134,444 +94,236 @@ export default function App() {
       />
     );
   }
-
   const sa = String(
     user.role || ''
   ).toLowerCase() === 'superadmin';
-
   // ========================================
   // LOGOUT
   // ========================================
-
   const out = () => {
-
     localStorage.removeItem('token');
-
     localStorage.removeItem('user');
-
     setUser(null);
   };
-
   // ========================================
   // USER INITIALS
   // ========================================
-
   const initials = String(
     user.name || 'User'
   )
-
     .split(' ')
-
     .filter(Boolean)
-
     .map(word => word[0])
-
     .join('')
-
     .slice(0, 2)
-
     .toUpperCase();
-
   // ========================================
   // MAIN APPLICATION UI
   // ========================================
-
   return (
-
     <div className={`app${menu ? ' menu-open' : ''}`}>
-
       {/* SIDEBAR */}
-
       <div className="scrim" onClick={() => setMenu(false)} />
-
       <aside>
-
         <div className="logo">
-
           <img
-
             src="/aurov-logo.png"
-
             alt="Aurov Projects"
-
           />
-
         </div>
-
         {sa && (
-
           <div className="sbrand">
-
             <b>AUROV HRMS</b>
-
             <span>
-
               <Crown size={13} />
-
               Super Admin
-
             </span>
-
           </div>
-
         )}
-
         {NAV
-
-          .filter(item => !item[3] || sa)
-
+          .filter(item => (!item[3] || sa) && !(sa && item[0] === '/updates'))
           .map(([to, label, Icon]) => (
-
             <NavLink
-
               key={to}
-
               to={to}
-
               end={to === '/'}
-
             >
-
               <Icon size={18} />
-
               {label}
-
             </NavLink>
-
           ))}
-
       </aside>
-
       {/* MAIN CONTENT */}
-
       <main>
-
         {/* HEADER */}
-
         <header>
-
           <button type="button" className="menu-btn" aria-label="Open menu" aria-expanded={menu} onClick={() => setMenu(m => !m)}>
             <span /><span /><span />
           </button>
-
           <b className="ttl">
-
             {sa ? (
-
               <>
-
                 <Crown size={20} />
-
                 Super Admin Dashboard
-
               </>
-
             ) : (
-
               'AUROV HRMS Admin'
-
             )}
-
           </b>
-
           {/* EMPLOYEE SEARCH */}
-
           <form
-
             className="search"
-
             onSubmit={event => {
-
               event.preventDefault();
-
               nav(
-
                 '/employees?q=' +
-
                 encodeURIComponent(q)
-
               );
-
             }}
-
           >
-
             <Search size={16} />
-
             <input
-
               placeholder="Search employees…"
-
               value={q}
-
               onChange={event =>
                 setQ(event.target.value)
               }
-
             />
-
           </form>
-
           {/* HEADER RIGHT SECTION */}
-
           <div className="hr">
-
             {/* DATE */}
-
             <span className="dt">
-
               <CalendarDays size={16} />
-
               {new Date().toLocaleDateString(
-
                 'en-IN',
-
                 {
-
                   timeZone: 'Asia/Kolkata',
-
                   weekday: 'short',
-
                   day: 'numeric',
-
                   month: 'short',
-
                   year: 'numeric',
-
                 }
-
               )}
-
             </span>
-
             {/* =================================
                 REAL NOTIFICATION BELL
                 ADMIN AND SUPER ADMIN
                 ================================= */}
-
             <NotificationBell
-
               key={`${user.role}:${user.id}`}
-
               user={user}
-
             />
-
             {/* USER AVATAR */}
-
             <HeaderAvatar initials={initials} />
-
             {/* USER DETAILS */}
-
             <div className="who">
-
               <b>{user.name}</b>
-
               <small>
-
                 {sa
-
                   ? 'AUROV HRMS'
-
                   : 'HR Operations'}
-
               </small>
-
             </div>
-
             {/* LOGOUT BUTTON */}
-
             <button
-
               className="btn ghost"
-
               onClick={out}
-
             >
-
               Log out
-
             </button>
-
           </div>
-
         </header>
-
         {/* PAGE CONTENT */}
-
         <section>
-
-          {!['/announcements','/meetings'].includes(loc.pathname)&&<P2.Banner path={loc.pathname} />}
-
+          {!['/announcements','/meetings'].includes(loc.pathname)&&<Banner path={loc.pathname} />}
           <Routes>
-
             {/* DASHBOARD */}
-
             <Route
-
               path="/"
-
               element={
-
-                <> {sa ? <D.SuperDash /> : <D.AdminDash />} <AnnouncementWidget /> </>
-
+                <> {sa ? <SuperDash /> : <AdminDash />} <AnnouncementWidget /> </>
               }
-
             />
-
             {/* EMPLOYEES */}
-
             <Route
-
               path="/employees"
-
               element={
-
-                <P.Employees key={loc.search} />
-
+                <Employees key={loc.search} />
               }
-
             />
-
             {/* CALENDAR */}
-
             <Route path="/profile" element={<ProfilePage />} />
-
               <Route
               path="/calendar"
-
               element={<CalendarPage />}
-
             />
-
             {/* TASKS */}
-
             <Route
-
               path="/tasks"
-
               element={<TaskCenter user={user} />}
-
             />
-
             {/* ATTENDANCE */}
-
             <Route
-
               path="/attendance"
-
-              element={<P.Attendance />}
-
+              element={<Attendance />}
             />
-
             {/* LEAVES */}
-
             <Route
-
               path="/leaves"
-
               element={sa
                 ? <LeaveApprovals initialTab="Upcoming" />
                 : <LeaveTabs initialTab="Upcoming" />}
-
             />
-
             {/* WORK UPDATES */}
-
             <Route
-
               path="/updates"
-
-              element={<WorkLogs user={user} />}
+              element={sa ? <Navigate to="/reports" replace /> : <WorkLogs user={user} />}
             />
-
             <Route
               path="/reports"
               element={<Reports user={user} />}
-
             />
-
             {/* MEETINGS */}
-
             <Route
-
               path="/meetings"
-
               element={<MeetingsPage />}
-
             />
-
             {/* ANNOUNCEMENTS */}
-
             <Route
-
               path="/announcements"
-
               element={<AnnouncementPage user={user} />}
-
             />
-
             {/* DEPARTMENTS */}
-
             <Route
-
               path="/departments"
-
-              element={<P2.Departments />}
-
+              element={<Departments />}
             />
-
             {/* PAYROLLS */}
-
             <Route
-
               path="/payrolls"
-
               element={<PayrollPage user={user} />}
-
             />
-
             {/* SETTINGS */}
-
             <Route
-
               path="/settings"
-
-              element={<P.Settings />}
-
+              element={<OfficeSettings />}
             />
-
             {/* SUPER ADMIN ONLY */}
-
             {sa && (
-
               <Route
-
                 path="/admins"
-
-                element={<P.Admins />}
-
+                element={<Admins />}
               />
-
             )}
-
             {/* INVALID ROUTE */}
-
             <Route
-
               path="*"
-
               element={<Navigate to="/" />}
-
             />
-
           </Routes>
-
         </section>
-
       </main>
-
     </div>
-
   );
 }

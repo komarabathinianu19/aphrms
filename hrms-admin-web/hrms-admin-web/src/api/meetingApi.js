@@ -1,12 +1,4 @@
-
-
-
-// Vite serves HTTPS and proxies /api to the local Spring Boot server.
-// Avoid sending the browser directly to HTTP localhost (CORS / origin mismatch).
-const configuredBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
-const BASE = import.meta.env.DEV && /^http:\/\/(localhost|127\.0\.0\.1):8085\/api$/i.test(configuredBase)
-  ? '/api'
-  : configuredBase;
+import { BASE } from './base';
 
 // ==============================================
 // BACKEND REQUEST
@@ -88,14 +80,10 @@ async function transfer(path, options={},downloadName){
 export const meetingApi = {
  meetings: (from,to) => request('GET','/meetings'+(from&&to?`?from=${from}&to=${to}`:'')),
  meetingParticipants: (id) => request('GET','/meetings/participants'+(id?`?meetingId=${id}`:'')),
- previewSeries: (meeting,repeat,count) => request('POST','/meetings/series/preview',{meeting,repeat,count}),
- createSeries: (meeting,repeat,count) => request('POST','/meetings/series',{meeting,repeat,count}),
  preview: (f) => request('POST','/meetings/preview'+(f.id?`?exclude=${f.id}`:''),f),
  detail: id => request('GET',`/meetings/${id}`),
  saveMeeting: f => request(f.id?'PUT':'POST',f.id?`/meetings/${f.id}`:'/meetings',f),
  transition: (id,action,reason) => request('PATCH',`/meetings/${id}/${action}`,{reason}),
- completeMeeting: id => request('PATCH',`/meetings/${id}/complete`),
- rsvp: (id,response,reason) => request('POST',`/meetings/${id}/rsvp`,{response,reason}),
  attendance: (id,participantKey,status,remarks) => request('PUT',`/meetings/${id}/attendance`,{participantKey,status,remarks}),
  minutes: (id,content,publish) => request('PUT',`/meetings/${id}/minutes`,{content,publish}),
  requests: () => request('GET','/meetings/requests'),
