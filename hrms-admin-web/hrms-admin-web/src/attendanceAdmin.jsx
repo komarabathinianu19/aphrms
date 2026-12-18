@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { appConfirm } from './dialog';
 import { useEffect, useState } from 'react';
 import { attendanceApi, time } from './api/attendanceApi';
+import { OutdoorTag, mapLink } from './outdoorCheckin';
 
 const todayInIndia = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const dayLabel = d => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -71,6 +72,7 @@ export default function AttendanceAdmin() {
                   <td>{r.name}</td><td>{r.employeeId}</td><td>{r.jobRole}</td>
                   <td>
                     {time(r.checkIn)} <small>({r.inDistance} m)</small>{' '}
+                    {r.outdoor && <><OutdoorTag row={r} />{' '}<a href={mapLink(r.inLat, r.inLng)} target="_blank" rel="noreferrer">map</a>{' '}</>}
                     {r.late && <span className="b late">{r.halfDay ? 'Half day' : `Late ${r.minutesLate} min`}</span>}
                   </td>
                   <td>

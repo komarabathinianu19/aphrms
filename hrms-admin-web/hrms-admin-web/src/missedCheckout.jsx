@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { attendanceApi } from './api/attendanceApi';
+import { attendanceApi, time } from './api/attendanceApi';
+import { when } from './approvals';
 
 const LEVEL = { head: 'Department Head', admin: 'Admin', superadmin: 'Super Admin' };
 
@@ -29,7 +30,10 @@ export function CheckoutBox({ kind, item: missed, onSent }) {
     <div className="emp-form" style={{ marginTop: 18 }}>
       <h3>{early ? 'Leaving early? Ask for permission' : `You did not check out on ${missed.date}`}</h3>
       {request?.status === 'Pending' ? (
-        <p role="status">Your request is with the {LEVEL[request.level]}. {early ? 'Check out' : 'Check in'} opens after approval.</p>
+        <p role="status">
+          You sent this request at <b>{time(request.createdAt)}</b>. It is with the {LEVEL[request.level]}. {early ? 'Check out' : 'Check in'} opens after approval.
+          {!early && <> Your check-in will be recorded at <b>{time(request.createdAt)}</b>, the time you sent the request.</>}
+        </p>
       ) : (
         <>
           {request?.status === 'Rejected' && <p className="emp-err">{request.actionBy} rejected your request. Send a new one.</p>}
@@ -74,16 +78,20 @@ export function CheckoutApprovals({ kind, hideWhenEmpty }) {
   return (
     <div className="emp-card">
       <h3>{kind === 'early' ? 'Early' : 'Missed'} check-out requests</h3>
-      <p className="muted">Department Head, then Admin, then Super Admin. 30 minutes each.</p>
+      <p className="muted">
+        Department Head, then Admin, then Super Admin. 30 minutes each.
+        {kind === 'missed' && ' After approval, the next check-in is recorded at the time the request was sent.'}
+      </p>
       {error && <p className="emp-err" role="alert">{error}</p>}
       <div className="tw">
         <table>
-          <thead><tr><th>Name</th><th>Date</th><th>Reason</th><th>Status</th><th>Handled by</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Date</th><th>Sent at</th><th>Reason</th><th>Status</th><th>Handled by</th><th></th></tr></thead>
           <tbody>
             {rows?.map(r => (
               <tr key={r.id}>
                 <td>{r.name}<br /><small>{r.jobRole}</small></td>
                 <td>{r.date}</td>
+                <td>{when(r.createdAt)}</td>
                 <td>{r.reason}</td>
                 <td>{r.status === 'Pending' ? `With ${LEVEL[r.level]}` : r.status}</td>
                 <td>{r.actionBy || '-'}</td>

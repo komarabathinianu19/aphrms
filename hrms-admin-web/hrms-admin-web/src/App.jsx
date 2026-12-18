@@ -79,7 +79,8 @@ export default function App() {
   // LOGIN SCREEN
   // ========================================
   if (!user) {
-    return <Login setUser={setUser} />;
+    // whoever logs in always starts on the dashboard, whatever address the browser was on
+    return <Login setUser={u => { setUser(u); nav('/', { replace: true }); }} />;
   }
   if (user.role === 'employee') {
     return (
@@ -104,6 +105,7 @@ export default function App() {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setUser(null);
+    nav('/', { replace: true });
   };
   // ========================================
   // USER INITIALS

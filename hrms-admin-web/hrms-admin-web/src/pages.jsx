@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import AttendanceAdmin from './attendanceAdmin';
 import SelfAttendance from './selfAttendance';
 import { CheckoutApprovals } from './missedCheckout';
+import { OutdoorApprovals } from './outdoorCheckin';
 import { api } from './api';
 export function useLoad(fn) {
   const [data, setData] = useState(null);
@@ -262,7 +263,7 @@ export function Attendance() {
   const selectedTab = new URLSearchParams(
     window.location.search
   ).get('tab');
-  return ['daily', 'mine', 'missed', 'early'].includes(selectedTab)
+  return ['daily', 'mine', 'missed', 'early', 'outdoor'].includes(selectedTab)
     ? selectedTab
     : 'daily';
 });
@@ -270,7 +271,7 @@ useEffect(() => {
   const selectedTab = new URLSearchParams(
     window.location.search
   ).get('tab');
-  if (['daily', 'mine', 'missed', 'early'].includes(selectedTab)) {
+  if (['daily', 'mine', 'missed', 'early', 'outdoor'].includes(selectedTab)) {
     setTab(selectedTab);
   }
 }, [window.location.search]);
@@ -290,6 +291,10 @@ useEffect(() => {
     {
       id: 'early',
       label: 'Early Check-out',
+    },
+    {
+      id: 'outdoor',
+      label: 'Outdoor Check-in',
     },
   ];
   return (
@@ -330,6 +335,8 @@ useEffect(() => {
       {tab === 'early' && (
         <CheckoutApprovals kind="early" />
       )}
+      {/* OUTDOOR CHECK-IN REQUESTS */}
+      {tab === 'outdoor' && <OutdoorApprovals />}
     </>
   );
 }

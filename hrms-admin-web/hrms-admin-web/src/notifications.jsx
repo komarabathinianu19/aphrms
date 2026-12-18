@@ -61,6 +61,12 @@ EARLY_CHECKOUT: {
   color: '#d97706',
 },
 
+OUTDOOR_CHECKIN: {
+  icon: CalendarCheck,
+  path: '/attendance?tab=outdoor',
+  color: '#0d9488',
+},
+
   TASK: {
     icon: CheckSquare,
     path: '/tasks',
@@ -359,6 +365,14 @@ if (type === 'MISSED_CHECKOUT') {
 else if (type === 'EARLY_CHECKOUT') {
 
   route = '/attendance?tab=early';
+
+}
+
+// OUTDOOR CHECK-IN NOTIFICATION
+
+else if (type === 'OUTDOOR_CHECKIN') {
+
+  route = '/attendance?tab=outdoor';
 
 }
 

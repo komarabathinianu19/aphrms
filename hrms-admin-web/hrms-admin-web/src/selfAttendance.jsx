@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CalendarCheck } from 'lucide-react';
 import Selfie, { loadFaceApi } from './selfie';
 import { CheckoutBox, CheckoutApprovals } from './missedCheckout';
+import { OutdoorCheckinBox, OutdoorApprovals, OutdoorTag } from './outdoorCheckin';
 import { attendanceApi, getLocation, time } from './api/attendanceApi';
 
 export default function SelfAttendance({ showApprovals = true }) {
@@ -22,7 +23,7 @@ export default function SelfAttendance({ showApprovals = true }) {
 
   // while waiting for approval, unlock the button without a page refresh
   // early: also brings the Check out button back at closing time
-  const waiting = data?.missed?.request?.status === 'Pending' || Boolean(data?.early);
+  const waiting = data?.missed?.request?.status === 'Pending' || data?.outdoor?.status === 'Pending' || Boolean(data?.early);
   useEffect(() => {
     if (!waiting) return undefined;
     const timer = setInterval(load, 10000);
@@ -52,7 +53,9 @@ export default function SelfAttendance({ showApprovals = true }) {
     }
     // heads-up only; the server decides what counts as late
     const nowInIndia = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
-    setLateWarn(type !== 'IN' || data?.exempt ? '' : nowInIndia > '11:15' ? 'half' : nowInIndia > '10:15' ? 'late' : '');
+    // after an approved missed check-out the check-in is recorded at the time the request was sent
+    const countedAt = data?.checkInAs ? data.checkInAs.slice(11, 16) : nowInIndia;
+    setLateWarn(type !== 'IN' || data?.exempt ? '' : countedAt > '11:15' ? 'half' : countedAt > '10:15' ? 'late' : '');
     setAction(type);
   };
 
@@ -99,7 +102,7 @@ export default function SelfAttendance({ showApprovals = true }) {
         <div className="emp-card">
           {action ? (
             <>
-            {lateWarn && <p className="emp-err" role="alert">{lateWarn === 'half' ? 'It is after 11:15, so half a day of salary will be cut for today.' : 'It is after 10:15, so this check-in will be marked late.'}</p>}
+            {lateWarn && <p className="emp-err" role="alert">{lateWarn === 'half' ? `${data?.checkInAs ? 'The time you sent your request is' : 'It is'} after 11:15, so half a day of salary will be cut for today.` : `${data?.checkInAs ? 'The time you sent your request is' : 'It is'} after 10:15, so this check-in will be marked late.`}</p>}
             <Selfie
               shots={action === 'ENROLL' ? 3 : 1}
               label={action === 'ENROLL' ? 'Take photo' : action === 'IN' ? 'Take photo and check in' : 'Take photo and check out'}
@@ -119,7 +122,7 @@ export default function SelfAttendance({ showApprovals = true }) {
           ) : (
             <>
               <dl className="emp-dl">
-                <div><dt>Today’s check-in</dt><dd>{time(today?.checkIn)} {today?.late && <span className="b late">{today.halfDay ? 'Half day' : `Late ${today.minutesLate} min`}</span>}</dd></div>
+                <div><dt>Today’s check-in</dt><dd>{time(today?.checkIn)} <OutdoorTag row={today} /> {today?.late && <span className="b late">{today.halfDay ? 'Half day' : `Late ${today.minutesLate} min`}</span>}</dd></div>
                 <div><dt>Today’s check-out</dt><dd>{time(today?.checkOut)} {today?.earlyOut && <span className="b pending">Before 6:00 PM</span>}</dd></div>
                 {!data.exempt && <div><dt>Late days this month</dt><dd>{data.monthLates}</dd></div>}
                 {!data.exempt && <div><dt>Half days this month</dt><dd>{data.monthHalfDays}</dd></div>}
@@ -144,12 +147,18 @@ export default function SelfAttendance({ showApprovals = true }) {
                 <p>Your attendance for today is complete.</p>
               ) : (
                 <>
+                  {!today && data.checkInAs && (
+                    <p className="lg-ok" role="status" style={{ marginTop: 18 }}>
+                      Approved. Your check-in will be recorded at <b>{time(data.checkInAs)}</b>, the time you sent your request.
+                    </p>
+                  )}
                   <button className="btn" style={{ marginTop: 18 }} disabled={locating || !(today ? data.checkOutOpen : data.checkInOpen)} onClick={() => start(today ? 'OUT' : 'IN')}>
                     {locating ? 'Getting location…' : today ? 'Check out' : 'Check in'}
                   </button>
                   {!(today ? data.checkOutOpen : data.checkInOpen) && (
                     <p className="muted">{today ? 'Check-out closed at 6:30 PM.' : 'Check-in is open from 9:30 AM to 6:30 PM.'}</p>
                   )}
+                  {!today && data.checkInOpen && <OutdoorCheckinBox item={data.outdoor} onSent={load} />}
                 </>
               )}
             </>
@@ -157,7 +166,7 @@ export default function SelfAttendance({ showApprovals = true }) {
         </div>
       )}
 
-      {showApprovals && <><CheckoutApprovals kind="missed" hideWhenEmpty /><CheckoutApprovals kind="early" hideWhenEmpty /></>}
+      {showApprovals && <><CheckoutApprovals kind="missed" hideWhenEmpty /><CheckoutApprovals kind="early" hideWhenEmpty /><OutdoorApprovals hideWhenEmpty /></>}
 
       {data?.history.length > 0 && (
         <div className="emp-card">
@@ -167,7 +176,7 @@ export default function SelfAttendance({ showApprovals = true }) {
               <thead><tr><th>Date</th><th>Check in</th><th>Check out</th><th></th></tr></thead>
               <tbody>
                 {data.history.map(r => (
-                  <tr key={r.id}><td>{r.date}</td><td>{time(r.checkIn)}</td><td>{time(r.checkOut)}</td><td>{r.late && <span className="b late">{r.halfDay ? 'Half day' : 'Late'}</span>}</td></tr>
+                  <tr key={r.id}><td>{r.date}</td><td>{time(r.checkIn)}</td><td>{time(r.checkOut)}</td><td>{r.late && <span className="b late">{r.halfDay ? 'Half day' : 'Late'}</span>} <OutdoorTag row={r} /></td></tr>
                 ))}
               </tbody>
             </table>
