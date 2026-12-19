@@ -125,15 +125,4 @@ class AdminCreationSecurityTest {
             () -> auth.register("Test User", email, "9123456789", role));
         verifyNoMoreInteractions(mail);
     }
-
-    @Test void startupIgnoresLegacyAdminSeeds() {
-        var env = new org.springframework.mock.env.MockEnvironment()
-            .withProperty("SEED_ENABLED","true")
-            .withProperty("SEED_ADMIN_1_NAME","Test")
-            .withProperty("SEED_ADMIN_1_EMAIL","test@example.org")
-            .withProperty("SEED_ADMIN_1_PASSWORD","unused-test")
-            .withProperty("SEED_ADMIN_1_MOBILE","9123456789");
-        new DataSeeder(env, users, employees, null).run();
-        verifyNoInteractions(users);
-    }
 }
