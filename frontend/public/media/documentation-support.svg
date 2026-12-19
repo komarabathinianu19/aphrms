@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800">
+<rect width="1200" height="800" fill="#f7fbf8"/><rect x="105" y="85" width="700" height="600" rx="28" fill="#fff" stroke="#d5e8df" stroke-width="8" transform="rotate(-5 455 385)"/>
+<rect x="190" y="160" width="530" height="42" rx="12" fill="#e5f3eb"/><text x="215" y="191" font-family="Arial,sans-serif" font-size="25" font-weight="800" fill="#001844">PROPERTY DOCUMENTATION</text>
+<g stroke="#8aa89b" stroke-width="9" stroke-linecap="round"><path d="M205 270 H690"/><path d="M205 325 H640"/><path d="M205 380 H675"/><path d="M205 435 H590"/><path d="M205 490 H660"/></g>
+<g fill="#64a440"><circle cx="680" cy="570" r="58"/><path d="M650 570 l20 22 42-52" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(790 190)"><rect width="300" height="370" rx="25" fill="#001844"/><rect x="25" y="28" width="250" height="310" rx="18" fill="#fff"/><path d="M65 90 H235 M65 135 H235 M65 180 H210 M65 225 H225" stroke="#9bb4aa" stroke-width="10" stroke-linecap="round"/><circle cx="180" cy="270" r="40" fill="#64a440"/><path d="M160 270 l15 15 28-35" stroke="#fff" stroke-width="10" fill="none" stroke-linecap="round"/></g>
+<rect x="70" y="690" width="1060" height="75" rx="24" fill="#e9f5ee"/><text x="110" y="737" font-family="Arial,sans-serif" font-size="24" font-weight="700" fill="#365f51">TITLE · SURVEY · APPROVALS · REGISTRATION RECORDS</text>
+</svg>

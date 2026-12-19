@@ -28,9 +28,9 @@ public class EmployeeAuthController {
     }
 
     @PostMapping("/change-password")
-    public ResponseEntity<?> changePassword(@RequestBody Map<String, String> body, Authentication auth) {
+    public ResponseEntity<?> changePassword(@RequestBody Map<String, String> body, Authentication auth, @RequestAttribute("loginVersion") long version) {
         return ResponseEntity.ok(service.changePassword(
-                id(auth), body.get("currentPassword"), body.get("newPassword")));
+                id(auth), body.get("currentPassword"), body.get("newPassword"), body.get("confirmPassword"), version));
     }
 
     // JwtFilter names employee logins "emp:<database id>"

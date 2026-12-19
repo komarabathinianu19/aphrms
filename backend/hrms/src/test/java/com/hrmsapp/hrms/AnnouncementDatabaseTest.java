@@ -24,7 +24,7 @@ class AnnouncementDatabaseTest {
    String key=java.util.UUID.randomUUID().toString();
    User admin=null, recipient=null;
    for(int n=1;n<=2;n++){
-     User user=new User();
+     User user=new User(); user.setPasswordSetupRequired(false);
      user.setName("Tester "+n); user.setRole("ADMIN"); user.setEmail(key+n+"@example.invalid");
      user.setMobile("999999999"+n);user.setPassword("disabled");
      admin=users.saveAndFlush(user);

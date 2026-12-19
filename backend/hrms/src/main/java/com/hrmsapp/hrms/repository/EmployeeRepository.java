@@ -13,6 +13,9 @@ import java.util.Optional;
 public interface EmployeeRepository
         extends JpaRepository<Employee, Long> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    Optional<Employee> findLockedById(Long id);
+
     Optional<Employee> findByEmployeeIdIgnoreCase(
         String employeeId
     );

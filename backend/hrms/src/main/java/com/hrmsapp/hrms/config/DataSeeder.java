@@ -16,7 +16,7 @@ import java.time.LocalDate;
 import java.util.Locale;
 
 /**
- * Optional startup seeding of Super Admin, Admin and Employee accounts
+ * Optional startup seeding of Super Admin and Employee accounts
  * (Employee / Team Leader / Department Head).
  *
  * Controlled from .env:
@@ -57,8 +57,8 @@ public class DataSeeder implements CommandLineRunner {
 
         int added = 0;
         for (int i = 1; i <= MAX_PER_TYPE; i++) {
-            added += seedUser("SUPERADMIN", i, "superadmin") ? 1 : 0;
-            added += seedUser("ADMIN", i, "admin") ? 1 : 0;
+            added += seedSuperAdmin(i) ? 1 : 0;
+
             added += seedEmployee(i) ? 1 : 0;
         }
         log.info("DataSeeder: finished, {} new account(s) added.", added);
@@ -69,9 +69,11 @@ public class DataSeeder implements CommandLineRunner {
         return v == null || v.isBlank() ? null : v.trim();
     }
 
-    // ---------------- Super Admin / Admin  (hrms_users) ----------------
+    // ---------------- Super Admin  (hrms_users) ----------------
 
-    private boolean seedUser(String type, int n, String role) {
+    private boolean seedSuperAdmin(int n) {
+        String type = "SUPERADMIN";
+        String role = "superadmin";
         String email = get(type, n, "EMAIL");
         if (email == null) return false;
         email = email.toLowerCase(Locale.ROOT);

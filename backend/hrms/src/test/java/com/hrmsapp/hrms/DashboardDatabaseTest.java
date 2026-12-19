@@ -25,7 +25,7 @@ class DashboardDatabaseTest {
  void overviewAndOfficeSettings() throws Exception {
    String date = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).toString();
    for (String role : java.util.List.of("ADMIN", "SUPERADMIN")) {
-     User user = new User();
+     User user = new User(); user.setPasswordSetupRequired(false);
      user.setName("Dashboard tester");
      user.setRole(role);
      user.setEmail(java.util.UUID.randomUUID() + "@example.invalid");

@@ -155,6 +155,23 @@ public class AuthController {
     // RESET PASSWORD
     // ==========================================
 
+    @GetMapping("/session")
+    public Map<String, Boolean> session(@RequestAttribute("passwordSetup") boolean setup) {
+        return Map.of("passwordSetupRequired", setup);
+    }
+
+    @PostMapping("/logout")
+    public void logout(@RequestHeader("Authorization") String bearer) {
+        authService.logout(bearer);
+    }
+
+    @PostMapping("/change-password")
+    public Map<String, Object> changePassword(java.security.Principal principal,
+            @RequestBody Map<String, String> body, @RequestAttribute("loginVersion") long version) {
+        return authService.changePassword(principal.getName(), body.get("currentPassword"),
+                body.get("newPassword"), body.get("confirmPassword"), version);
+    }
+
     @PostMapping("/reset-password")
     public ResponseEntity<?> resetPassword(
 
@@ -162,6 +179,8 @@ public class AuthController {
 
     ) {
 
+        if (request.get("newPassword") == null || !request.get("newPassword").equals(request.get("confirmPassword")))
+            throw new IllegalArgumentException("Passwords do not match");
         return ResponseEntity.ok(
 
                 authService.resetPassword(

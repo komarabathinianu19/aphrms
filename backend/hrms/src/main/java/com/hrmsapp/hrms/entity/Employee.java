@@ -84,6 +84,13 @@ public class Employee {
     @Column(nullable = false, columnDefinition = "bigint not null default 0")
     private long tokenVersion = 0;
 
+    // Existing accounts predate password-setup tracking. Require setup once.
+    @Column(name = "password_setup_required", nullable = false, columnDefinition = "boolean default true")
+    private boolean passwordSetupRequired = true;
+
+    public boolean isPasswordSetupRequired() { return passwordSetupRequired; }
+    public void setPasswordSetupRequired(boolean required) { passwordSetupRequired = required; }
+
     @Version
     private Long version;
 

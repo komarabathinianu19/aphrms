@@ -18,7 +18,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 
 import org.springframework.security.config.http.SessionCreationPolicy;
 
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import com.hrmsapp.hrms.security.AccountPasswordEncoder;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -52,7 +52,7 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
 
-        return new BCryptPasswordEncoder(12);
+        return new AccountPasswordEncoder();
     }
 
     // ==========================================
@@ -130,6 +130,8 @@ public class SecurityConfig {
                 ).permitAll()
 
                 // ==================================
+                .requestMatchers("/api/auth/change-password").hasAnyRole("ADMIN", "SUPERADMIN")
+                .requestMatchers("/api/auth/session", "/api/auth/logout").authenticated()
                 // 2. EMPLOYEE MANAGEMENT
                 // ==================================
 
@@ -150,13 +152,10 @@ public class SecurityConfig {
                 // 3. ADMIN MANAGEMENT
                 // ==================================
 
-                .requestMatchers(
+                // Existing admin accounts are visible only to Super Admin.
+                .requestMatchers(HttpMethod.GET, "/api/admins", "/api/admins/summary").hasRole("SUPERADMIN")
+                .requestMatchers("/api/admins", "/api/admins/**").denyAll()
 
-                    "/api/admins",
-
-                    "/api/admins/**"
-
-                ).hasRole("SUPERADMIN")
 
                 // ==================================
                 // 4. MEETING MANAGEMENT

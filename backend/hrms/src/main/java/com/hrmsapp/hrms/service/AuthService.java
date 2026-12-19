@@ -224,6 +224,7 @@ public class AuthService {
 
                 "user", Map.of(
 
+                        "passwordSetupRequired", user.isPasswordSetupRequired(),
                         "id", user.getId(),
 
                         "name", user.getName(),
@@ -423,10 +424,6 @@ public class AuthService {
                 );
 
         if (password == null
-
-                || password.getBytes(
-                        StandardCharsets.UTF_8
-                ).length > 72
 
                 || !passwordEncoder.matches(
                         password,
@@ -767,24 +764,7 @@ public class AuthService {
             );
         }
 
-        // Validate new password
-
-        if (newPassword == null
-
-                || newPassword.length() < 12
-
-                || newPassword.getBytes(
-
-                        StandardCharsets.UTF_8
-
-                ).length > 72) {
-
-            throw new IllegalArgumentException(
-
-                    "Password must contain at least "
-                    + "12 characters and no more than 72 bytes"
-            );
-        }
+        PasswordPolicy.validate(newPassword);
 
         String tokenHash = hashToken(token);
 
@@ -825,7 +805,33 @@ public class AuthService {
             );
         }
 
-        // Save new password hash
+        if (passwordEncoder.matches(newPassword, user.getPassword()))
+            throw new IllegalArgumentException("Choose a different password");
+        replacePassword(user, newPassword);
+        return Map.of("success", true, "message", "Password reset successful");
+    }
+
+    @Transactional
+    public Map<String, Object> changePassword(String email, String current, String next, String confirm, long version) {
+        User user = userRepository.findForUpdate(email).orElseThrow();
+        if (!user.isActive() || version != user.getTokenVersion())
+            throw new IllegalArgumentException("Please sign in again");
+        if (!user.isPasswordSetupRequired() && (current == null || !passwordEncoder.matches(current, user.getPassword())))
+            throw new IllegalArgumentException("Current password is incorrect");
+        PasswordPolicy.validate(next);
+        if (!next.equals(confirm)) throw new IllegalArgumentException("Passwords do not match");
+        if (passwordEncoder.matches(next, user.getPassword()))
+            throw new IllegalArgumentException("Choose a different password");
+        replacePassword(user, next);
+        return loginResponse(user);
+    }
+
+    public void logout(String bearer) {
+        jwtService.logout(bearer.substring(7).trim());
+    }
+
+    private void replacePassword(User user, String newPassword) {
+        user.setPasswordSetupRequired(false);
 
         user.setPassword(
 
@@ -855,11 +861,5 @@ public class AuthService {
 
         userRepository.save(user);
 
-        return Map.of(
-
-                "success", true,
-
-                "message", "Password reset successful"
-        );
     }
 }

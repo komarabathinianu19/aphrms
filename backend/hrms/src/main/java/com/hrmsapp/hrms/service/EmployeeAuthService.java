@@ -7,7 +7,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -25,7 +25,7 @@ public class EmployeeAuthService {
     }
 
     /** login = email address or employee ID */
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String, Object> login(String login, String password) {
         String value = login == null ? "" : login.trim();
         Employee employee = (value.contains("@")
@@ -49,21 +49,21 @@ public class EmployeeAuthService {
     }
 
     @Transactional
-    public Map<String, Object> changePassword(Long id, String current, String next) {
-        Employee employee = find(id);
+    public Map<String, Object> changePassword(Long id, String current, String next, String confirm, long version) {
+        Employee employee = employees.findLockedById(id).orElseThrow();
+        if (!employee.isActive() || !"APPROVED".equals(employee.getRegStatus()) || version != employee.getTokenVersion())
+            throw new IllegalArgumentException("Please sign in again");
+        PasswordPolicy.validate(next);
+        if (!next.equals(confirm))
+            throw new IllegalArgumentException("Enter matching new passwords");
 
-        if (current == null || !encoder.matches(current, employee.getPassword())) {
+        if (!employee.isPasswordSetupRequired() && (current == null || !encoder.matches(current, employee.getPassword()))) {
             throw new IllegalArgumentException("Current password is incorrect");
-        }
-        if (next == null || next.length() < 12) {
-            throw new IllegalArgumentException("New password must contain at least 12 characters");
-        }
-        if (next.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new IllegalArgumentException("New password is too long");
         }
         if (encoder.matches(next, employee.getPassword())) {
             throw new IllegalArgumentException("New password must be different from the current one");
         }
+        employee.setPasswordSetupRequired(false);
         employee.setPassword(encoder.encode(next));
         employee.setTokenVersion(employee.getTokenVersion() + 1);
         return session(employees.saveAndFlush(employee));
@@ -83,6 +83,7 @@ public class EmployeeAuthService {
 
     private Map<String, Object> details(Employee e) {
         Map<String, Object> m = new LinkedHashMap<>();
+        m.put("passwordSetupRequired", e.isPasswordSetupRequired());
         m.put("id", e.getId());
         m.put("employeeId", e.getEmployeeId());
         m.put("name", e.getName());

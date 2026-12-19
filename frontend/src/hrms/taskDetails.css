@@ -1,0 +1,42 @@
+.task-details-panel.task-editor {
+  scroll-margin-top: 84px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-details-panel:focus { outline: none; }
+.task-details-panel .task-detail-title { margin: 18px 0 14px; flex-wrap: wrap; align-items: center; }
+.task-details-panel .task-detail-title h2 { margin: 0; min-width: 0; }
+.task-details-panel .task-detail-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0 0 18px;
+}
+.task-details-panel .task-detail-content {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 22px;
+  border-bottom: 1px solid #e4edf1;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+}
+.task-details-panel h4 { margin: 0 0 9px; color: #173b50; font-size: 14px; }
+.task-details-panel p { margin: 0; }
+.task-details-panel .task-file-list { grid-template-columns: minmax(0, 1fr); margin: 0; }
+.task-details-panel .task-file-row { min-width: 0; flex-wrap: wrap; }
+.task-details-panel .task-file-row .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.task-details-panel .task-file-info a { display: block; overflow-wrap: anywhere; }
+.task-details-panel .task-file-row input { flex: 1 1 190px; min-width: 0; }
+.task-details-panel .task-file-row img { max-width: 30%; object-fit: contain; }
+.task-details-panel.task-editor > :is(h4:not(:first-of-type),textarea,.task-upload-area,.task-file-row,.btn,.task-modal-footer,.err) { margin-top: 14px; }
+.task-details-panel.task-editor > textarea { box-sizing: border-box; }
+@container (max-width: 1040px) {
+  .task-details-panel .task-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 760px) {
+  .task-details-panel .task-detail-content { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .task-details-panel .task-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 400px) {
+  .task-details-panel .task-file-row > .btn { width: 100%; }
+  .task-details-panel .task-modal-heading { gap: 8px; }
+  .task-details-panel .task-modal-heading h3 { font-size: 17px; }
+}

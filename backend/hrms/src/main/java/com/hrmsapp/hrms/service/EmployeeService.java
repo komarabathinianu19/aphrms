@@ -509,6 +509,7 @@ public class EmployeeService {
         // ==========================================
 
         if (credentialsChanged) {
+            employee.setPasswordSetupRequired(true);
             employee.setTokenVersion(employee.getTokenVersion() + 1);
 
             String newPassword =

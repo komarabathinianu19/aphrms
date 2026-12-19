@@ -20,8 +20,25 @@ public class JwtService {
     @Value("${app.jwt.secret}")
     private String jwtSecret;
 
-    @Value("${app.jwt.expiration}")
-    private long jwtExpiration;
+    private final com.hrmsapp.hrms.repository.BrowserSessionRepository sessions;
+
+    public JwtService(com.hrmsapp.hrms.repository.BrowserSessionRepository sessions) {
+        this.sessions = sessions;
+    }
+
+    private io.jsonwebtoken.JwtBuilder session(boolean setup) {
+        var builder = Jwts.builder().issuedAt(new Date());
+        if (setup) {
+            builder.claim("setup", true).expiration(new Date(System.currentTimeMillis() + 900_000L));
+        }
+        var record = sessions.saveAndFlush(new com.hrmsapp.hrms.entity.BrowserSession());
+        return builder.id(record.getId());
+    }
+
+    public void logout(String token) {
+        String id = extractClaims(token).getId();
+        if (id != null) sessions.deleteById(id);
+    }
 
     private SecretKey getSigningKey() {
 
@@ -37,7 +54,7 @@ public class JwtService {
 
     public String generateToken(User user) {
 
-        return Jwts.builder()
+        return session(user.isPasswordSetupRequired())
 
                 .subject(user.getEmail())
 
@@ -47,15 +64,6 @@ public class JwtService {
 
                 .claim("version", user.getTokenVersion())
 
-                .issuedAt(new Date())
-
-                .expiration(
-                        new Date(
-                                System.currentTimeMillis()
-                                + jwtExpiration
-                        )
-                )
-
                 .signWith(getSigningKey())
 
                 .compact();
@@ -64,19 +72,17 @@ public class JwtService {
     // EXTRACT JWT CLAIMS
 
     public String generateEmployeeToken(com.hrmsapp.hrms.entity.Employee employee) {
-        return Jwts.builder()
+        return session(employee.isPasswordSetupRequired())
                 .subject(String.valueOf(employee.getId()))
                 .claim("type", "employee")
                 .claim("version", employee.getTokenVersion())
-                .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + jwtExpiration))
                 .signWith(getSigningKey())
                 .compact();
     }
 
     public Claims extractClaims(String token) {
 
-        return Jwts.parser()
+        Claims claims = Jwts.parser()
 
                 .verifyWith(getSigningKey())
 
@@ -85,6 +91,10 @@ public class JwtService {
                 .parseSignedClaims(token)
 
                 .getPayload();
+        if (claims.getId() == null || !sessions.existsById(claims.getId())) {
+            throw new IllegalArgumentException("Session revoked");
+        }
+        return claims;
     }
 
     public String extractEmail(String token) {

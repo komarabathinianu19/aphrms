@@ -1,19 +1,23 @@
-# AUROV HRMS
+# AUROV website and HRMS
 
-The backend is in `backend/hrms`. The frontend is in `hrms-admin-web/hrms-admin-web`. See the [startup instructions](hrms-admin-web/hrms-admin-web/README.md).
+One frontend package serves the public website at / and HRMS at /hrms/. Both use the same development server. HRMS components are in frontend/src/hrms. The frontend/hrms/index.html file is an entry page, using the same dependencies, assets and build as the website.
 
-Extract this version into a fresh folder and retain your own environment files. Copying over an old source tree may leave retired files behind. Keep the previous folder until you finish verification.
+## Run on Windows
+Extract into a new folder. Stop older AUROV dev servers on ports 5173, 5174 and 8085 before starting. Use Java 21, MySQL and Node 22.12+ with npm.
 
-## What changed
+From the extracted folder, start the backend in PowerShell. Keep your existing environment settings private.
 
-- Settings holds the office coordinates and radius. Attendance links to that form. Timing and escalation follow backend policies.
-- Calendar hides Location for holidays and weekly offs. Existing locations remain in saved records.
-- Work Updates keeps optional fields in an expandable section. Blocked work shows Blockers immediately.
-- The dashboards use current records. Estimated payroll history, browser-only activity and unverified health or backup panels have been removed. Department names and head assignments remain browser-local.
-- Meetings use the single-meeting form. Announcements support Save Draft, Preview and Publish Now. Existing publication and expiry dates remain effective.
+    Copy-Item -LiteralPath "$HOME\Downloads\hrms app updated-18-12\hrms app updated\backend\hrms\.env" -Destination ".\backend\hrms\.env"
+    Set-Location .\backend\hrms
+    .\mvnw.cmd spring-boot:run
 
-No cleanup SQL is needed for these interface changes. The historical meeting repair script is for databases affected by the earlier minutes column issue only.
+Open another PowerShell in the extracted folder and start the frontend.
 
-## Verification
+    Set-Location .\frontend
+    npm.cmd ci
+    npm.cmd run dev
 
-Use a disposable MySQL instance. The three dedicated database tests are enabled only when SPRING_DATASOURCE_URL matches `jdbc:mysql://127.0.0.1:33379/hrms_test`. Use test credentials, disable seeding and run the Maven test suite against a fresh test schema. The tests create temporary accounts and records.
+Visit http://localhost:5173/ and click the profile icon or open http://localhost:5173/hrms/. Choose Register Admin or Register Super Admin. Use the matching ADMIN_EMAIL or SUPER_ADMIN_EMAIL in the backend environment. Existing accounts should log in or recover their password. The Super Admin directory is read-only. Account registration requires the mail configuration. Keep SEED_ENABLED=false.
+
+## Build
+From frontend run npm.cmd test and npm.cmd run build. Publish only the contents of frontend/dist on your HTTPS website, preserving hrms/.htaccess on Apache. For nginx, configure /hrms/ fallback to /hrms/index.html for non-file routes. Proxy /api/ to the Spring backend preserving the prefix. The dev proxy uses localhost port 8085. Set APP_FRONTEND_URL to the public website origin and HRMS_PORTAL_URL to the full portal URL ending in /hrms/. If hosting the API separately, set VITE_API_URL in frontend/.env.production to the HTTPS API base including /api and rebuild.

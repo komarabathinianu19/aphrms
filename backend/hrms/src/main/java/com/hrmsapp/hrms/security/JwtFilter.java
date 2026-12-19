@@ -88,7 +88,7 @@ public class JwtFilter extends OncePerRequestFilter {
     // JWT AUTHENTICATION
     // ==========================================
 
-    private void authenticateEmployee(Claims claims) {
+    private boolean authenticateEmployee(Claims claims) {
         var employee = employeeRepository
                 .findById(Long.valueOf(claims.getSubject()))
                 .orElseThrow(() -> new IllegalArgumentException("Employee not found"));
@@ -112,6 +112,7 @@ public class JwtFilter extends OncePerRequestFilter {
                         "emp:" + employee.getId(),
                         null,
                         List.of(new SimpleGrantedAuthority(role))));
+        return employee.isPasswordSetupRequired();
     }
 
     @Override
@@ -161,8 +162,9 @@ public class JwtFilter extends OncePerRequestFilter {
 
             Claims claims =
                     jwtService.extractClaims(token);
+            boolean setup;
             if ("employee".equals(claims.get("type"))) {
-                authenticateEmployee(claims);
+                setup = authenticateEmployee(claims);
             } else {
 
                 String email = claims.getSubject();
@@ -199,6 +201,7 @@ public class JwtFilter extends OncePerRequestFilter {
                 // CHECK ACCOUNT STATUS
                 // ==================================
 
+                setup = user.isPasswordSetupRequired();
                 if (!user.isActive()) {
 
                     throw new IllegalArgumentException(
@@ -302,6 +305,19 @@ public class JwtFilter extends OncePerRequestFilter {
             }
 
 
+            if (setup != Boolean.TRUE.equals(claims.get("setup"))) {
+                throw new IllegalArgumentException("Password status changed");
+            }
+            String endpoint = request.getServletPath();
+            if (endpoint.isEmpty()) endpoint = request.getRequestURI().substring(request.getContextPath().length());
+            if (setup && !Set.of("/api/auth/change-password", "/api/employee/change-password",
+                                "/api/auth/logout", "/api/auth/session").contains(endpoint)) {
+                SecurityContextHolder.clearContext();
+                response.sendError(403, "Set your password first");
+                return;
+            }
+            request.setAttribute("passwordSetup", setup);
+            request.setAttribute("loginVersion", claims.get("version", Number.class).longValue());
         } catch (ExpiredJwtException exception) {
 
             SecurityContextHolder.clearContext();
@@ -335,6 +351,10 @@ public class JwtFilter extends OncePerRequestFilter {
             );
         }
 
+        if (SecurityContextHolder.getContext().getAuthentication() == null) {
+            response.sendError(401, "Please sign in again");
+            return;
+        }
         filterChain.doFilter(
             request,
             response

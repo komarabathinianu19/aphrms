@@ -15,3 +15,14 @@ build/
 # Logs and cache
 *.log
 .vite/
+
+# Old frontend folders
+/hrms-admin-web/
+/portal/
+/website/
+
+# Old combined startup configuration
+/package.json
+
+# Generated files
+*.tsbuildinfo
