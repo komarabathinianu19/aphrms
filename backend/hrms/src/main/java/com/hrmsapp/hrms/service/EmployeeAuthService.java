@@ -27,8 +27,7 @@ public class EmployeeAuthService {
     /** login = email address or employee ID */
     @Transactional
     public Map<String, Object> login(String login, String password) {
-        String value = login == null ? "" : login.trim();
-        Employee employee = (value.contains("@")
+        String value = login == null ? "" : login.trim();        Employee employee = (value.contains("@")
                 ? employees.findByEmailIgnoreCase(value)
                 : employees.findByEmployeeIdIgnoreCase(value))
                 .orElse(null);

@@ -4,6 +4,8 @@ package com.hrmsapp.hrms.repository;
 import com.hrmsapp.hrms.entity.Employee;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 
 import java.util.List;
@@ -41,6 +43,11 @@ public interface EmployeeRepository
         String email,
         Long id
     );
+
+    // every employee ID that starts with a prefix such as "AP-IT-"
+    @Query("select e.employeeId from Employee e "
+         + "where upper(e.employeeId) like concat(upper(:prefix), '%')")
+    List<String> findEmployeeIdsByPrefix(@Param("prefix") String prefix);
 
     List<Employee> findAllByOrderByIdDesc();
 

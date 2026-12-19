@@ -13,6 +13,8 @@ import java.security.SecureRandom;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.Set;
 
 @Service
@@ -33,6 +35,18 @@ public class EmployeeService {
             "Department Head"
         );
 
+    // Employee ID = AP-<department code>-<3 digit number>, e.g. AP-IT-001
+    private static final Map<Long, String> DEPARTMENT_CODES = Map.of(
+        1L, "SD",   // Sales
+        2L, "LD",   // Legal
+        3L, "AD",   // Accounts
+        4L, "DD",   // Digital
+        5L, "IT"    // IT
+    );
+
+    private static final int HEAD_NUMBER = 1;
+    private static final int TEAM_LEADER_NUMBER = 2;
+
     public EmployeeService(
         EmployeeRepository employeeRepository,
         PasswordEncoder passwordEncoder,
@@ -44,6 +58,94 @@ public class EmployeeService {
         this.passwordEncoder = passwordEncoder;
 
         this.emailService = emailService;
+    }
+
+    // ==============================================
+    // GENERATE NEXT EMPLOYEE ID
+    // Department Head 001, Team Leader 002, Employees
+    // from 003, then each new ID follows the previous one.
+    // ==============================================
+
+    private String generateEmployeeId(Long deptId, String role) {
+
+        String code = DEPARTMENT_CODES.get(deptId);
+
+        if (code == null) {
+
+            throw new IllegalArgumentException(
+                "Employee IDs are available for Sales, Legal, "
+                + "Accounts, Digital and IT departments only"
+            );
+        }
+
+        String prefix = "AP-" + code + "-";
+
+        Pattern pattern = Pattern.compile(
+            "^" + Pattern.quote(prefix) + "(\\d+)$",
+            Pattern.CASE_INSENSITIVE
+        );
+
+        Set<Integer> used = new java.util.HashSet<>();
+
+        int highest = 0;
+
+        for (String id : employeeRepository.findEmployeeIdsByPrefix(prefix)) {
+
+            Matcher matcher = pattern.matcher(id.trim());
+
+            if (matcher.matches()) {
+
+                int number = Integer.parseInt(matcher.group(1));
+
+                used.add(number);
+
+                highest = Math.max(highest, number);
+            }
+        }
+
+        int next;
+
+        if ("Department Head".equals(role) && !used.contains(HEAD_NUMBER)) {
+
+            next = HEAD_NUMBER;
+
+        } else if ("Team Leader".equals(role) && !used.contains(TEAM_LEADER_NUMBER)) {
+
+            next = TEAM_LEADER_NUMBER;
+
+        } else if ("Employee".equals(role)) {
+
+            // 001 and 002 are kept for the head and the team leader
+            next = Math.max(highest, TEAM_LEADER_NUMBER) + 1;
+
+        } else {
+
+            next = highest + 1;
+        }
+
+        return prefix + String.format("%03d", next);
+    }
+
+    private EmployeeRequest withEmployeeId(
+        EmployeeRequest request,
+        String employeeId
+    ) {
+
+        return new EmployeeRequest(
+            employeeId,
+            request.name(),
+            request.email(),
+            request.mobile(),
+            request.monthlySalary(),
+            request.designation(),
+            request.role(),
+            request.deptId(),
+            request.active(),
+            request.regStatus(),
+            request.joiningDate(),
+            request.version(),
+            request.gender()
+        );
     }
 
     // ==============================================
@@ -117,7 +219,8 @@ public class EmployeeService {
         ) {
 
             throw new IllegalArgumentException(
-                "Enter a valid employee ID"
+                "Enter a valid employee ID "
+                + "(letters, numbers, - or _)"
             );
         }
 
@@ -285,11 +388,37 @@ public class EmployeeService {
 
     @Transactional
     public Employee createEmployee(
-        EmployeeRequest request,
+        EmployeeRequest submitted,
         String createdBy
     ) {
 
-        validate(request);
+        if (submitted == null) {
+
+            throw new IllegalArgumentException(
+                "Employee details are required"
+            );
+        }
+
+        // an ID typed by the admin is kept; a blank one is generated
+        boolean auto =
+            submitted.employeeId() == null
+            || submitted.employeeId().isBlank();
+
+        validate(
+            auto
+                ? withEmployeeId(submitted, "AP-TMP-000")
+                : submitted
+        );
+
+        EmployeeRequest request = auto
+            ? withEmployeeId(
+                submitted,
+                generateEmployeeId(
+                    submitted.deptId(),
+                    submitted.role()
+                )
+            )
+            : submitted;
 
         if (request.gender() == null || request.gender().isBlank()) {
             throw new IllegalArgumentException("Select the employee's gender");

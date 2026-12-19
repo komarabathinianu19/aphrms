@@ -17,7 +17,13 @@ Open another PowerShell in the extracted folder and start the frontend.
     npm.cmd ci
     npm.cmd run dev
 
-Visit http://localhost:5173/ and click the profile icon or open http://localhost:5173/hrms/. Choose Register Admin or Register Super Admin. Use the matching ADMIN_EMAIL or SUPER_ADMIN_EMAIL in the backend environment. Existing accounts should log in or recover their password. The Super Admin directory is read-only. Account registration requires the mail configuration. Keep SEED_ENABLED=false.
+Visit http://localhost:5173/ and click the profile icon or open http://localhost:5173/hrms/. Choose Register Admin or Register Super Admin. Use the matching ADMIN_EMAIL or SUPER_ADMIN_EMAIL in the backend environment. Existing accounts should log in or recover their password. The Super Admin directory is read-only. Account registration requires the mail configuration.
 
 ## Build
 From frontend run npm.cmd test and npm.cmd run build. Publish only the contents of frontend/dist on your HTTPS website, preserving hrms/.htaccess on Apache. For nginx, configure /hrms/ fallback to /hrms/index.html for non-file routes. Proxy /api/ to the Spring backend preserving the prefix. The dev proxy uses localhost port 8085. Set APP_FRONTEND_URL to the public website origin and HRMS_PORTAL_URL to the full portal URL ending in /hrms/. If hosting the API separately, set VITE_API_URL in frontend/.env.production to the HTTPS API base including /api and rebuild.
+
+## Employee IDs
+
+Employee IDs are generated automatically as `AP-<department code>-<number>` (Sales `SD`, Legal `LD`, Accounts `AD`, Digital `DD`, IT `IT`). In each department the Department Head gets `001`, the Team Leader `002`, and employees start at `003`, then continue in sequence (for example `AP-IT-001`, `AP-IT-002`, `AP-IT-003`).
+
+The generated ID can be changed while adding an employee. Emails and employee IDs can be typed in capital or small letters, including at login (IDs are saved in capitals).
