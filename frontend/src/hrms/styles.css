@@ -84,7 +84,7 @@ header{gap:16px;position:sticky;top:0;z-index:4;padding:10px 28px}.ttl{display:f
 
 
 /* Login v8 (matches AUROV_Projects_Admin_Login design) */
-.lg{min-height:100vh;position:relative;overflow:hidden;display:grid;grid-template-columns:1fr 1fr;align-items:center;padding:28px 24px;background:#1d5f94}
+.lg{min-height:100vh;margin:0;position:relative;overflow:hidden;display:grid;grid-template-columns:1fr 1fr;align-items:center;padding:28px 24px;background:#1d5f94}
 .lg-art{position:absolute;inset:0;background:url(/hrms/login-bg-wide.jpg) left center/cover no-repeat}
 .lg-card{position:relative;z-index:1;grid-column:2;justify-self:center;width:min(540px,100%);padding:22px 44px 26px;border-radius:30px;background:rgba(255,255,255,.9);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.85);box-shadow:0 30px 70px rgba(0,60,110,.28);color:var(--ink)}
 .lg-logo{display:block;height:92px;width:auto;margin:0 auto 6px}.lg-card form{display:flex;flex-direction:column;gap:12px}
@@ -1819,3 +1819,29 @@ header .btn{white-space:nowrap}
 .lg-register-options button.lg-link { min-height:36px; padding:5px 2px; font-size:14px; font-weight:700; color:#045883; background:transparent; border:0; cursor:pointer; }
 .lg-register-options button.lg-link:hover { text-decoration:underline; }
 .lg-register-options button:focus-visible { outline:2px solid #0875c1; outline-offset:3px; }
+
+
+/* ==========================================
+   LOGIN: back to website link
+   ========================================== */
+.lg-web{position:absolute;top:18px;left:22px;z-index:2;display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:999px;background:rgba(255,255,255,.9);color:#00305f;font-weight:700;font-size:14px;text-decoration:none;box-shadow:0 6px 16px rgba(0,40,90,.22);backdrop-filter:blur(8px)}
+.lg-web:hover{background:#fff}
+.lg-web:focus-visible{outline:2px solid #0875c1;outline-offset:3px}
+@media(max-width:900px){.lg{padding-top:68px}.lg-web{top:14px;left:14px}}
+
+/* ==========================================
+   ADD / EDIT EMPLOYEE: full width page
+   ========================================== */
+.formpage{width:100%}
+.fields-flat{display:contents}
+.empform{width:100%;max-width:none;margin:0;padding:22px 26px}
+.empform-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.empform-head h3{margin:0;font-size:20px}
+.empform-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 22px}
+.empform-grid label{font-weight:600;font-size:14px}
+.empform-grid input,.empform-grid select{height:44px;width:100%}
+.empform-grid input[readOnly]{background:#eef4f9;color:var(--ink);font-weight:700;cursor:not-allowed}
+.empform .hint{font-weight:400;font-size:12px;color:var(--mut)}
+.empform .row{margin-top:22px}
+@media(max-width:900px){.empform-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.empform{padding:16px}.empform-grid{grid-template-columns:1fr}}

@@ -19,6 +19,8 @@ export const csv = (name, rows) => { if (!rows.length) return; const k = Object.
 export const Badge = ({ s }) => <span className={'b ' + String(s).toLowerCase().replace(/\s/g, '_')}>{String(s).toLowerCase().replace(/_/g, ' ')}</span>;
 export const Table = ({ head, children }) => <div className="tw"><table><thead><tr>{head.map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
 export const Wait = () => <p className="muted">Loading…</p>;
+// department id -> employee ID code (Sales, Legal, Accounts, Digital, IT)
+const DEPT_CODES = { 1: 'SD', 2: 'LD', 3: 'AD', 4: 'DD', 5: 'IT' };
 export const ROLES = [['Employee', 'Employee'], ['Team Leader', 'Team Leader'], ['Department Head', 'Department Head']];
 // FORM MODAL WITH SAVE ALERTS
 export function FormModal({
@@ -27,6 +29,7 @@ export function FormModal({
   init,
   onSave,
   onClose,
+  page = false,
 }) {
   const [f, setF] = useState(init);
   const [err, setErr] = useState('');
@@ -51,7 +54,7 @@ export function FormModal({
     setErr('');
     try {
       // Wait for actual backend response
-      await onSave(f);
+      const saved = await onSave(f);
       setResult({
         success: true,
         title: isAddEmployee
@@ -60,7 +63,9 @@ export function FormModal({
           ? 'Employee updated successfully!'
           : 'Saved successfully!',
         message: isAddEmployee
-          ? 'Employee details have been saved successfully.'
+          ? (saved?.employeeId
+              ? `Employee ID ${saved.employeeId} has been created.`
+              : 'Employee details have been saved successfully.')
           : 'Your changes have been saved successfully.',
       });
     } catch (error) {
@@ -92,13 +97,28 @@ export function FormModal({
   };
   // FORM UI
   return (
-    <div className="ov">
+    <div className={page ? 'formpage' : 'ov'}>
       <form
-        className="modal"
+        className={page ? 'card empform' : 'modal'}
         onSubmit={submit}
         aria-busy={saving}
       >
-        <h3>{title}</h3>
+        {page ? (
+          <div className="empform-head">
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={locked}
+              onClick={onClose}
+            >
+              ← Back to employees
+            </button>
+            <h3>{title}</h3>
+          </div>
+        ) : (
+          <h3>{title}</h3>
+        )}
+        <div className={page ? 'empform-grid' : 'fields-flat'}>
         {fields.map(x => (
           <label key={x.k}>
             {x.label}
@@ -129,9 +149,18 @@ export function FormModal({
                 type={x.type || 'text'}
                 required={x.req !== false}
                 disabled={locked}
-                value={f[x.k] ?? ''}
+                readOnly={x.readOnly}
+                maxLength={x.maxLength}
+                inputMode={x.inputMode}
+                min={x.min}
+                autoCapitalize={x.type === 'email' ? 'none' : undefined}
+                spellCheck={x.type === 'email' ? false : undefined}
+                value={x.value ? x.value(f) : (f[x.k] ?? '')}
                 onChange={event => {
-                  const value = event.target.value;
+                  if (x.readOnly) return;
+                  const value = x.digits
+                    ? event.target.value.replace(/\D/g, '')
+                    : event.target.value;
                   setF(previous => ({
                     ...previous,
                     [x.k]: value,
@@ -139,8 +168,10 @@ export function FormModal({
                 }}
               />
             )}
+            {x.hint && <small className="hint">{x.hint}</small>}
           </label>
         ))}
+        </div>
         {/* SAVING MESSAGE */}
         {saving && (
           <div
@@ -197,6 +228,8 @@ export function FormModal({
             )}
             {saving
               ? 'Saving...'
+              : page && isAddEmployee
+              ? 'Add Employee'
               : 'Save Changes'}
           </button>
         </div>
@@ -248,7 +281,38 @@ export function Employees() {
   if (!e || !dp) return <Wait />;
   const dn = id => dp.find(d => d.id === id)?.name || '-';
   const rows = e.filter(x => x.regStatus === 'APPROVED' && (x.name + x.email).toLowerCase().includes(q.toLowerCase()) && (!r || x.role === r));
-  const fields = [{ k: 'name', label: 'Full name' }, { k: 'gender', label: 'Gender', options: [{ v: '', l: 'Select gender' }, { v: 'Male', l: 'Male' }, { v: 'Female', l: 'Female' }] }, { k: 'email', label: 'Email', type: 'email' }, { k: 'employeeId', label: 'Employee ID' }, { k: 'mobile', label: 'Mobile (10 digits)' }, { k: 'monthlySalary', label: 'Monthly salary (₹)', type: 'number' }, { k: 'designation', label: 'Designation' }, { k: 'role', label: 'Role', options: ROLES.map(([v, l]) => ({ v, l })) }, { k: 'deptId', label: 'Department', options: dp.map(d => ({ v: d.id, l: d.name })) }];
+  // Employee ID preview: AP-<dept code>-<number>. The server makes the final ID when saving.
+  const idPreview = f => {
+    if (typeof f.employeeId === 'string') return f.employeeId;
+    const code = DEPT_CODES[Number(f.deptId)];
+    if (!code) return 'Select a department';
+    const prefix = `AP-${code}-`;
+    const used = e.map(x => String(x.employeeId || '').toUpperCase())
+      .filter(id => id.startsWith(prefix) && /^\d+$/.test(id.slice(prefix.length)))
+      .map(id => Number(id.slice(prefix.length)));
+    const top = used.length ? Math.max(...used) : 0;
+    const next = f.role === 'Department Head' && !used.includes(1) ? 1
+      : f.role === 'Team Leader' && !used.includes(2) ? 2
+      : f.role === 'Employee' ? Math.max(top, 2) + 1
+      : top + 1;
+    return prefix + String(next).padStart(3, '0');
+  };
+  const fields = [
+    { k: 'name', label: 'Full name', maxLength: 150 },
+    { k: 'gender', label: 'Gender', options: [{ v: '', l: 'Select gender' }, { v: 'Male', l: 'Male' }, { v: 'Female', l: 'Female' }] },
+    { k: 'email', label: 'Email', type: 'email', maxLength: 254, hint: 'Capital or small letters' },
+    { k: 'mobile', label: 'Mobile number', maxLength: 10, inputMode: 'numeric', digits: true, hint: '10 digits' },
+    { k: 'deptId', label: 'Department', options: dp.map(d => ({ v: d.id, l: d.name })) },
+    { k: 'role', label: 'Role', options: ROLES.map(([v, l]) => ({ v, l })) },
+    { k: 'designation', label: 'Designation', maxLength: 255 },
+    { k: 'employeeId', label: 'Employee ID', maxLength: 50, value: idPreview, req: false, hint: 'Generated automatically. You can change it. Capital or small letters are fine.' },
+    { k: 'monthlySalary', label: 'Monthly salary (₹)', type: 'number', min: 1 },
+  ];
+  if (m) return <FormModal page title={m.id ? 'Edit employee' : 'Add employee'} fields={fields} init={m} onClose={() => setM(null)} onSave={async f => {
+    const saved = await api.saveEmployee({ ...f, employeeId: (f.employeeId || '').trim(), deptId: +f.deptId, monthlySalary: +f.monthlySalary || 0 });
+    load();
+    return saved;
+  }} />;
   return <>
     <div className="bar"><input placeholder="Search name or email" value={q} onChange={x => setQ(x.target.value)} />
       <select value={r} onChange={x => setR(x.target.value)}><option value="">All roles</option>{ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
@@ -256,7 +320,7 @@ export function Employees() {
       <button className="btn" onClick={() => setM({ role: 'Employee', deptId: dp[0].id, active: true, regStatus: 'APPROVED' })}>Add employee</button></div>
     <Table head={['Name', 'Email', 'Role', 'Department', 'Status', '']}>{rows.map(x => <tr key={x.id}><td><b>{x.name}</b><small className="sub">{x.employeeId} · {x.designation}</small></td><td>{x.email}</td><td>{ROLES.find(o => o[0] === x.role)?.[1] || x.role}</td><td>{dn(x.deptId)}</td><td><Badge s={x.active ? 'active' : 'inactive'} /></td>
       <td className="act"><button className="link" onClick={() => setM(x)}>Edit</button><button className="link" onClick={() => api.saveEmployee({ ...x, active: !x.active }).then(load)}>{x.active ? 'Deactivate' : 'Activate'}</button></td></tr>)}</Table>
-    {m && <FormModal title={m.id ? 'Edit employee' : 'Add employee'} fields={fields} init={m} onClose={() => setM(null)} onSave={async f => { await api.saveEmployee({ ...f, deptId: +f.deptId, monthlySalary: +f.monthlySalary || 0 }); load(); }} />}</>;
+</>;
 }
 export function Attendance() {
   const [tab, setTab] = useState(() => {

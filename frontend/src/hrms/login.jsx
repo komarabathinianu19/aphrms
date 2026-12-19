@@ -37,6 +37,14 @@ const EMPTY_REGISTRATION = {
   mobile: '',
 };
 
+// email and employee ID can be typed in capital or small letters
+const checkEmail = value => String(value || '').trim().toLowerCase();
+
+const checkLoginId = value => {
+  const text = String(value || '').trim();
+  return text.includes('@') ? text.toLowerCase() : text.toUpperCase();
+};
+
 const EMPTY_OTP = {
   sent: false,
   code: '',
@@ -303,8 +311,7 @@ export default function Login({ setUser }) {
 
   const signIn = run(async () => {
 
-    const email =
-      f.email.trim().toLowerCase();
+    const email = checkLoginId(f.email);
 
     if (!email || !f.password) {
 
@@ -331,7 +338,7 @@ export default function Login({ setUser }) {
     const name = r.name.trim();
 
     const email =
-      r.email.trim().toLowerCase();
+      checkEmail(r.email);
 
     const mobile = r.mobile.trim();
 
@@ -421,7 +428,7 @@ export default function Login({ setUser }) {
   const sendOtp = run(async () => {
 
     const email =
-      f.email.trim().toLowerCase();
+      checkEmail(f.email);
 
     if (!email) {
 
@@ -464,7 +471,7 @@ export default function Login({ setUser }) {
 
     const response = await authApi.otpVerify({
 
-      email: f.email.trim().toLowerCase(),
+      email: checkEmail(f.email),
 
       code: otp.code,
 
@@ -481,7 +488,7 @@ export default function Login({ setUser }) {
 
     await authApi.otpSend({
 
-      email: f.email.trim().toLowerCase(),
+      email: checkEmail(f.email),
 
     });
 
@@ -504,7 +511,7 @@ export default function Login({ setUser }) {
 
     await authApi.forgotPassword({
 
-      email: f.email.trim().toLowerCase(),
+      email: checkEmail(f.email),
 
     });
 
@@ -596,6 +603,8 @@ export default function Login({ setUser }) {
       required
       maxLength={254}
       autoComplete="username"
+      autoCapitalize="none"
+      spellCheck={false}
       placeholder={
         view === 'in'
           ? 'Email or employee ID'
@@ -688,6 +697,11 @@ export default function Login({ setUser }) {
         className="lg-art"
         aria-hidden="true"
       />
+
+      <a className="lg-web" href="/">
+        <ArrowLeft size={18} />
+        Back to website
+      </a>
 
       <div
         className="lg-hero"
@@ -957,6 +971,10 @@ export default function Login({ setUser }) {
                   maxLength={254}
 
                   autoComplete="email"
+
+                  autoCapitalize="none"
+
+                  spellCheck={false}
 
                   placeholder="Email address"
 
