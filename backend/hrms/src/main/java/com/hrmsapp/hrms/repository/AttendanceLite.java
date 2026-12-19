@@ -21,4 +21,8 @@ public interface AttendanceLite {
     LocalDateTime getCheckInAt();
 
     LocalDateTime getCheckOutAt();
+
+    Boolean getOutdoor();
+
+    String getCheckInDigipin();
 }

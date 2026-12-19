@@ -58,6 +58,14 @@ public class Payslip {
     @Column(precision = 12, scale = 2)
     public BigDecimal netPay;
 
+    /** Month-to-date gross for attendance-based payroll. Null on older paid snapshots. */
+    @Column(precision = 12, scale = 2)
+    public BigDecimal grossAccrued;
+
+    /** Date statuses in calendar order, frozen at payment. Null on legacy paid snapshots. */
+    @Column(columnDefinition = "text")
+    public String attendanceDetail;
+
     /** "2026-12-03,10:32,17;2026-12-05,10:40,25" = date, check-in time, minutes after 10:15 */
     @Column(columnDefinition = "text")
     public String lateDetail;

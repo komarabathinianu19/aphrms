@@ -69,8 +69,13 @@ public class AttendanceService {
         m.put("today", records.findByEmployeeIdAndWorkDate(employeeId, today)
                 .map(r -> row(r, exempt)).orElse(null));
         m.put("history", records.findTop30LiteByEmployeeIdOrderByWorkDateDesc(employeeId)
-                .stream().map(r -> row(r.getId(), r.getWorkDate(), r.getCheckInAt(), r.getCheckOutAt(),
-                        r.getCheckInDistance(), r.getCheckOutDistance(), exempt)).toList());
+                .stream().map(r -> {
+                    Map<String, Object> h = row(r.getId(), r.getWorkDate(), r.getCheckInAt(), r.getCheckOutAt(),
+                            r.getCheckInDistance(), r.getCheckOutDistance(), exempt);
+                    h.put("outdoor", Boolean.TRUE.equals(r.getOutdoor()));
+                    h.put("digipin", r.getCheckInDigipin());
+                    return h;
+                }).toList());
 
         // late-coming summary for the current month
         YearMonth ym = YearMonth.from(today);
@@ -80,7 +85,10 @@ public class AttendanceService {
         int halfDays = (int) month.stream().filter(r -> AttendancePolicy.isHalfDay(r.getCheckInAt())).count();
         LocalTime time = LocalTime.now(ZONE);
         boolean closed = !exempt && AttendancePolicy.isAfterClosing(time);
-        m.put("checkInOpen", exempt || (!AttendancePolicy.isBeforeCheckInOpens(time) && !closed));
+        // an approved missed-check-out explanation sent today: check-in stays open and is recorded at the send time
+        Optional<LocalDateTime> sentAt = m.get("today") == null ? missed.approvedCheckInTime(employeeId) : Optional.empty();
+        m.put("checkInOpen", exempt || sentAt.isPresent() || (!AttendancePolicy.isBeforeCheckInOpens(time) && !closed));
+        m.put("checkInAs", sentAt.map(LocalDateTime::toString).orElse(null));
         m.put("checkOutOpen", !closed);
         m.put("exempt", exempt);
         m.put("missed", missed.blocked(employeeId));
@@ -134,8 +142,11 @@ public class AttendanceService {
             throw new IllegalArgumentException("Register your face again with " + FACE_PHOTOS + " photos.");
         }
 
+        // after an approved missed-check-out explanation the check-in is recorded at the time it was sent
+        Optional<LocalDateTime> sentAt = "IN".equals(type) ? missed.approvedCheckInTime(employeeId) : Optional.empty();
+
         // timing window, checked first so the person is told straight away
-        if (!isExempt(employeeId)) {
+        if (!isExempt(employeeId) && sentAt.isEmpty()) {
             LocalTime time = LocalTime.now(ZONE);
             if ("IN".equals(type) && AttendancePolicy.isBeforeCheckInOpens(time)) {
                 throw new IllegalArgumentException("Check-in opens at 9:30 AM.");
@@ -185,7 +196,7 @@ public class AttendanceService {
             r = new AttendanceRecord();
             r.employeeId = employeeId;
             r.workDate = now.toLocalDate();
-            r.checkInAt = now;
+            r.checkInAt = sentAt.orElse(now);
             r.checkInLat = lat;
             r.checkInLng = lng;
             r.checkInDistance = distance;
@@ -204,6 +215,53 @@ public class AttendanceService {
             r.checkOutPhoto = photo;
         }
         return row(records.saveAndFlush(r));
+    }
+
+    // ---------------- shared with outdoor check-in ----------------
+
+    /**
+     * Everything a normal punch checks except the office radius: registered face, a precise GPS fix,
+     * the live face matching the registered one, and a valid photo.
+     */
+    @Transactional(readOnly = true)
+    public void verifyCapture(Long employeeId, Double lat, Double lng, Double accuracy,
+                              String photo, List<? extends Number> descriptor) {
+        FaceProfile face = faces.findById(employeeId).orElseThrow(() ->
+                new IllegalArgumentException("Register your face first."));
+        if (!isComplete(face)) {
+            throw new IllegalArgumentException("Register your face again with " + FACE_PHOTOS + " photos.");
+        }
+        checkCoordinates(lat, lng);
+        if (accuracy == null || !(accuracy >= 0 && accuracy <= MAX_GPS_ERROR)) {
+            throw new IllegalArgumentException(
+                    "Your location is not accurate enough. Turn on precise location / GPS and try again.");
+        }
+        double[] live = checkDescriptor(descriptor);
+        double best = Arrays.stream(face.descriptor.split(";"))
+                .map(x -> Arrays.stream(x.split(",")).mapToDouble(Double::parseDouble).toArray())
+                .mapToDouble(x -> distance(x, live))
+                .min().orElse(Double.MAX_VALUE);
+        if (best > FACE_LIMIT) {
+            throw new IllegalArgumentException("Face did not match. Look straight at the camera in good light.");
+        }
+        checkPhoto(photo);
+    }
+
+    /** the office, if Admin has set it */
+    @Transactional(readOnly = true)
+    public Optional<OfficeLocation> officeLocation() {
+        return offices.findById(1L);
+    }
+
+    /** whole metres between a point and the office */
+    public static int metresFromOffice(OfficeLocation office, double lat, double lng) {
+        return (int) Math.round(metres(lat, lng, office.latitude, office.longitude));
+    }
+
+    /** Super Admin has no timing rules */
+    @Transactional(readOnly = true)
+    public boolean isExemptActor(Long actorId) {
+        return isExempt(actorId);
     }
 
     // ---------------- admin ----------------
@@ -336,7 +394,12 @@ public class AttendanceService {
 
     /** exempt = Super Admin: may come and go at any time, so is never late and never leaves early */
     private Map<String, Object> row(AttendanceRecord r, boolean exempt) {
-        return row(r.id, r.workDate, r.checkInAt, r.checkOutAt, r.checkInDistance, r.checkOutDistance, exempt);
+        Map<String, Object> m = row(r.id, r.workDate, r.checkInAt, r.checkOutAt, r.checkInDistance, r.checkOutDistance, exempt);
+        m.put("outdoor", Boolean.TRUE.equals(r.outdoor));
+        m.put("digipin", r.checkInDigipin);
+        m.put("inLat", r.checkInLat);
+        m.put("inLng", r.checkInLng);
+        return m;
     }
 
     private Map<String, Object> row(Long id, LocalDate date, LocalDateTime in, LocalDateTime out,

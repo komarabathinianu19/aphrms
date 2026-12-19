@@ -32,21 +32,6 @@ public final class AttendancePolicy {
     /** earlier check-ins keep the old rule, so past unpaid months do not change */
     public static final LocalDate HALF_DAY_RULE_FROM = LocalDate.of(2026, 12, 18);
 
-    /** no check-in on a working day costs one day of salary, from this date (never backdated) */
-    public static final LocalDate ABSENCE_RULE_FROM = LocalDate.of(2026, 12, 18);
-
-    /** finished working days with no check-in and no paid leave */
-    public static java.util.List<LocalDate> absentDays(LocalDate from, LocalDate to, LocalDate today, LocalDate joined,
-            java.util.Set<LocalDate> off, java.util.Set<LocalDate> present, java.util.Set<LocalDate> paidLeave) {
-        LocalDate start = from.isBefore(ABSENCE_RULE_FROM) ? ABSENCE_RULE_FROM : from;
-        if (joined != null && joined.isAfter(start)) start = joined;
-        java.util.List<LocalDate> out = new java.util.ArrayList<>();
-        for (LocalDate d = start; !d.isAfter(to) && d.isBefore(today); d = d.plusDays(1)) {
-            if (!off.contains(d) && !present.contains(d) && !paidLeave.contains(d)) out.add(d);
-        }
-        return out;
-    }
-
     /** this many late days cost {@link #DAYS_PER_STEP} of salary */
     public static final int LATES_PER_STEP = 3;
     public static final BigDecimal DAYS_PER_STEP = new BigDecimal("0.5");
@@ -63,6 +48,14 @@ public final class AttendancePolicy {
     /** to the minute: 18:30:59 is still open */
     public static boolean isAfterClosing(LocalTime time) {
         return time.truncatedTo(ChronoUnit.MINUTES).isAfter(CHECK_OUT_CLOSES);
+    }
+
+    /**
+     * A missed-check-out explanation sent at this time becomes the check-in time once it is approved,
+     * but only when it was sent while check-in is open (9:30 AM to 6:30 PM).
+     */
+    public static boolean canBeCheckInTime(LocalDateTime sent) {
+        return sent != null && !isBeforeCheckInOpens(sent.toLocalTime()) && !isAfterClosing(sent.toLocalTime());
     }
 
     /** checked in after 11:15: half a day is cut for that day */

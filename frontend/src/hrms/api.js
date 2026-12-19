@@ -120,6 +120,7 @@ export const api = {
   attendance: () => attendanceApi.day(today()),
   updates: () => http('GET', '/work-logs/summary?date=' + today()),
   admins: () => http('GET', '/admins'),
+  updateAdmin: (id, data) => http('PUT', '/admins/' + id, data),
   calendar: calendarApi.calendar,
   tasks: taskApi.teamTasks,
 };

@@ -405,15 +405,80 @@ useEffect(() => {
   );
 }
 export function Admins() {
-  const [accounts, load, error] = useLoad(api.admins);
+  const [accounts, setAccounts] = useState(null);
+  const [error, setError] = useState('');
+  const load = async () => {
+    setError('');
+    try {
+      setAccounts(await api.admins());
+    } catch (e) {
+      setError(e.message || 'Unable to load admin accounts.');
+    }
+  };
+  useEffect(() => { load(); }, []);
+  const [editing, setEditing] = useState(null);
+  const [viewing, setViewing] = useState(null);
+  const hasSalary = value => value !== null && value !== undefined && value !== '' &&
+    Number.isFinite(Number(value)) && Number(value) >= 0;
+  const salary = value => hasSalary(value)
+    ? Number(value).toLocaleString('en-IN', {style:'currency', currency:'INR'})
+    : 'Unavailable';
   if (error) return <p role="alert">{error} <button onClick={load}>Retry</button></p>;
   if (!accounts) return <Wait />;
   const rows = accounts.filter(account => account.role === 'admin');
   if (!rows.length) return <p>No admin accounts found.</p>;
-  return <Table head={['Name', 'Email', 'Status']}>
-    {rows.map(account => <tr key={account.id}>
-      <td>{account.name}</td><td>{account.email}</td>
-      <td><Badge s={account.active ? 'active' : 'inactive'} /></td>
-    </tr>)}
-  </Table>;
+  return <>
+    {rows.some(account => !hasSalary(account.monthlySalary)) &&
+      <p role="alert">Salary is missing from the server response. Restart the updated backend and reload this page before editing.</p>}
+    <Table head={['Name', 'Email', 'Mobile Number', 'Monthly Salary', 'Status', 'Actions']}>
+      {rows.map(account => <tr key={account.id}>
+        <td>{account.name}</td><td>{account.email}</td><td>{account.mobile}</td>
+        <td>{salary(account.monthlySalary)}</td>
+        <td><Badge s={account.active ? 'active' : 'inactive'} /></td>
+        <td><button className="link" onClick={() => setViewing(account)}>View</button>{' · '}
+          <button className="link" disabled={!hasSalary(account.monthlySalary)} onClick={() => setEditing(account)}>Edit</button></td>
+      </tr>)}
+    </Table>
+    {viewing && <div className="ov"><div className="modal" role="dialog" aria-label="Admin details">
+      <h3>Admin Details</h3>
+      <p>Name: {viewing.name}</p><p>Gender: {viewing.gender || 'Not specified'}</p>
+      <p>Email: {viewing.email}</p><p>Mobile: {viewing.mobile}</p>
+      <p>Monthly Salary: {salary(viewing.monthlySalary)}</p>
+      <p>Status: {viewing.active ? 'Active' : 'Inactive'}</p>
+      <button className="btn ghost" onClick={() => setViewing(null)}>Close</button>
+    </div></div>}
+    {editing && <FormModal title="Edit Admin" init={{...editing, gender: ['Male','Female','Other'].find(v => v.toLowerCase() === String(editing.gender || '').toLowerCase()) || '', active: String(editing.active), monthlySalary: editing.monthlySalary}}
+      fields={[
+        {k:'name', label:'Full Name', maxLength:255},
+        {k:'gender', label:'Gender', req:false, options:[{v:'',l:'Not specified'}, ...['Male','Female','Other'].map(v=>({v,l:v}))]},
+        {k:'email', label:'Email Address', type:'email', maxLength:255},
+        {k:'mobile', label:'Mobile Number', digits:true, maxLength:10, inputMode:'numeric'},
+        {k:'monthlySalary', label:'Monthly Salary (₹)', inputMode:'decimal'},
+        {k:'active', label:'Account Status', options:[{v:'true',l:'Active'},{v:'false',l:'Inactive'}]}
+      ]}
+      onClose={() => setEditing(null)}
+      onSave={async f => {
+        if (!/^[0-9]{10}$/.test(String(f.mobile ?? '').trim())) throw new Error('Enter a 10-digit mobile number.');
+        if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(String(f.monthlySalary).trim())) throw new Error('Enter a valid non-negative salary with up to two decimal places.');
+        const requestedSalary = Number(String(f.monthlySalary).trim());
+        if (requestedSalary > 9999999999.99) throw new Error('Monthly salary exceeds the database limit.');
+        const result = await api.updateAdmin(editing.id, {name:f.name, gender:f.gender, email:f.email, mobile:String(f.mobile ?? '').trim(), monthlySalary:String(f.monthlySalary).trim(), active:f.active === 'true'});
+        if (!result?.success) throw new Error('The server did not confirm saving the admin.');
+        // Read again from the backend after the update transaction completes.
+        // Do not show "Saved successfully" based only on HTTP 200.
+        let fresh;
+        try {
+          fresh = await api.admins();
+        } catch {
+          throw new Error('The server accepted the update, but reloading the saved details failed. Close and reload the page to verify the salary.');
+        }
+        if (!Array.isArray(fresh)) throw new Error('Invalid admin list response. Reload the page to verify the salary.');
+        setAccounts(fresh);
+        const saved = fresh.find(account => String(account.id) === String(editing.id));
+        if (!saved || !hasSalary(saved.monthlySalary) || Number(saved.monthlySalary) !== requestedSalary) {
+          throw new Error('Salary could not be verified from the database response. Check the backend and reload before retrying.');
+        }
+        return result;
+      }} />}
+  </>;
 }

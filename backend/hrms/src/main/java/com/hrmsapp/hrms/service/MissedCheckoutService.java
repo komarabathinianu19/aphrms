@@ -19,6 +19,8 @@ import java.util.*;
 public class MissedCheckoutService {
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
+    private static final java.time.format.DateTimeFormatter HM =
+            java.time.format.DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH);
     private static final String HEAD = "head";
     private static final String ADMIN = "admin";
     private static final String SUPER = "superadmin";
@@ -73,6 +75,20 @@ public class MissedCheckoutService {
             m.put("request", requests.findByAttendanceId(r.getId()).map(q -> view(q, false)).orElse(null));
             return m;
         }).orElse(null);
+    }
+
+    /**
+     * The time this person's check-in must be recorded at: the moment they sent the approved
+     * explanation, so the wait for approval never makes them late. Only for an explanation sent today
+     * while check-in was open; otherwise empty and the check-in uses the time of the check-in itself.
+     */
+    @Transactional(readOnly = true)
+    public Optional<LocalDateTime> approvedCheckInTime(Long actorId) {
+        LocalDate today = LocalDate.now(ZONE);
+        return requests.findFirstByActorIdAndStatusOrderByIdDesc(actorId, "Approved")
+                .filter(q -> q.createdAt != null)
+                .map(q -> LocalDateTime.ofInstant(q.createdAt, ZONE).withNano(0))
+                .filter(t -> t.toLocalDate().equals(today) && AttendancePolicy.canBeCheckInTime(t));
     }
 
     @Transactional
@@ -143,9 +159,13 @@ public class MissedCheckoutService {
         q.actionAt = Instant.now();
         q.escalateAt = null;
         requests.saveAndFlush(q);
+        LocalDateTime sent = LocalDateTime.ofInstant(q.createdAt, ZONE).withNano(0);
+        boolean backdated = sent.toLocalDate().equals(LocalDate.now(ZONE)) && AttendancePolicy.canBeCheckInTime(sent);
         send(q.actorId, a.id(), "Missed check-out " + status.toLowerCase(Locale.ROOT),
                 "Approved".equals(status)
                         ? a.name() + " approved your explanation. You can check in now."
+                                + (backdated ? " Your check-in will be recorded at " + sent.format(HM)
+                                        + ", the time you sent your request." : "")
                         : a.name() + " rejected your explanation. Send a new one to check in.", q.id);
         return view(q, false);
     }
@@ -188,8 +208,11 @@ public class MissedCheckoutService {
                 ? heads(q.deptId).stream().map(Employee::getId).toList()
                 : accounts(q.level).stream().map(u -> -u.getId()).toList();
         for (Long to : ids) {
+            LocalDateTime sent = LocalDateTime.ofInstant(q.createdAt, ZONE);
             send(to, q.actorId, "Missed check-out: " + q.name,
-                    q.name + " did not check out on " + q.workDate + ". Explanation: " + q.reason, q.id);
+                    q.name + " did not check out on " + q.workDate + ". Explanation: " + q.reason
+                            + " (sent at " + sent.format(HM) + "). If approved, the check-in is recorded at "
+                            + (AttendancePolicy.canBeCheckInTime(sent) ? "that time." : "the time of check-in."), q.id);
         }
     }
 

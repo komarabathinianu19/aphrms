@@ -22,6 +22,16 @@ class AttendancePolicyTest {
     }
 
     @Test
+    void missedCheckoutRequestTimeCountsOnlyInsideTheCheckInWindow() {
+        assertFalse(AttendancePolicy.canBeCheckInTime(at(9, 29)));
+        assertTrue(AttendancePolicy.canBeCheckInTime(at(9, 30)));
+        assertTrue(AttendancePolicy.canBeCheckInTime(at(10, 5)));
+        assertTrue(AttendancePolicy.canBeCheckInTime(at(18, 30)));
+        assertFalse(AttendancePolicy.canBeCheckInTime(at(18, 31)));
+        assertFalse(AttendancePolicy.canBeCheckInTime(null));
+    }
+
+    @Test
     void lateAndHalfDay() {
         assertFalse(AttendancePolicy.isLate(at(10, 15)));
         assertTrue(AttendancePolicy.countsAsLate(at(10, 16)));

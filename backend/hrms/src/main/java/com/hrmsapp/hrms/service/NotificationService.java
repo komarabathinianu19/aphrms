@@ -46,7 +46,8 @@ public class NotificationService {
             Map.entry("WORK_UPDATE", "/updates"),
             Map.entry("REPORT_RECEIVED", "/reports"),
             Map.entry("MISSED_CHECKOUT", "/attendance"),
-            Map.entry("EARLY_CHECKOUT", "/attendance")
+            Map.entry("EARLY_CHECKOUT", "/attendance"),
+            Map.entry("OUTDOOR_CHECKIN", "/attendance")
         );
 
     public NotificationService(

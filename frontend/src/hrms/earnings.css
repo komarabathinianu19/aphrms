@@ -10,3 +10,5 @@
 .earn-info dl>div{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #ffffff24}.earn-info dd{margin:0;font-weight:700}
 @keyframes earn-in{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.earn-ring path{animation:none}}
+
+.earn-ring path.off{stroke:#76d7f2}.earn-ring path.leave{stroke:#b6a0fa}.earn-ring path.waiting{stroke:#ffffff66}.earn-ring path.before,.earn-ring path.unknown{stroke:#ffffff24}

@@ -27,6 +27,11 @@ public class AttendanceRecord {
     @Column(columnDefinition = "longtext")
     public String checkInPhoto;
 
+    /** true when the check-in was approved from outside the office (null on older rows) */
+    public Boolean outdoor;
+    @Column(length = 20)
+    public String checkInDigipin;
+
     public LocalDateTime checkOutAt;
     public Double checkOutLat;
     public Double checkOutLng;

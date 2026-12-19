@@ -154,6 +154,7 @@ public class SecurityConfig {
 
                 // Existing admin accounts are visible only to Super Admin.
                 .requestMatchers(HttpMethod.GET, "/api/admins", "/api/admins/summary").hasRole("SUPERADMIN")
+                .requestMatchers(HttpMethod.PUT, "/api/admins/*").hasRole("SUPERADMIN")
                 .requestMatchers("/api/admins", "/api/admins/**").denyAll()
 
 

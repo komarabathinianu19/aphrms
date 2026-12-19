@@ -24,16 +24,45 @@ public class AttendanceController {
 
     public record Decision(String status) {}
 
+    public record OutdoorPunch(Double latitude, Double longitude, Double accuracy,
+                               String photo, List<Double> descriptor, String purpose) {}
+
     private final AttendanceService service;
     private final com.hrmsapp.hrms.service.MissedCheckoutService missed;
 
     private final com.hrmsapp.hrms.service.EarlyCheckoutService early;
 
+    private final com.hrmsapp.hrms.service.OutdoorCheckinService outdoor;
+
     public AttendanceController(AttendanceService service, com.hrmsapp.hrms.service.MissedCheckoutService missed,
-                                com.hrmsapp.hrms.service.EarlyCheckoutService early) {
+                                com.hrmsapp.hrms.service.EarlyCheckoutService early,
+                                com.hrmsapp.hrms.service.OutdoorCheckinService outdoor) {
         this.service = service;
         this.missed = missed;
         this.early = early;
+        this.outdoor = outdoor;
+    }
+
+    // check in from outside the office: Department Head, then Admin, then Super Admin approve
+    @PostMapping("/api/employee/attendance/outdoor-checkin")
+    public Object outdoorRequest(@RequestBody OutdoorPunch p, Authentication auth) {
+        return outdoor.request(id(auth), p.latitude(), p.longitude(), p.accuracy(),
+                p.photo(), p.descriptor(), p.purpose());
+    }
+
+    @GetMapping("/api/employee/attendance/outdoor-checkin")
+    public Object outdoorRequests(Authentication auth) {
+        return outdoor.list(id(auth));
+    }
+
+    @GetMapping("/api/employee/attendance/outdoor-checkin/{requestId}/photo")
+    public Object outdoorPhoto(@PathVariable Long requestId, Authentication auth) {
+        return Map.of("photo", outdoor.photo(id(auth), requestId));
+    }
+
+    @PutMapping("/api/employee/attendance/outdoor-checkin/{requestId}")
+    public Object decideOutdoor(@PathVariable Long requestId, @RequestBody Decision body, Authentication auth) {
+        return outdoor.decide(id(auth), requestId, body.status());
     }
 
     @PostMapping("/api/employee/attendance/missed-checkout")
@@ -69,7 +98,10 @@ public class AttendanceController {
     // employees (identity always comes from the login token)
     @GetMapping("/api/employee/attendance")
     public Object status(Authentication auth) {
-        return service.status(id(auth));
+        Long me = id(auth);
+        Map<String, Object> status = service.status(me);
+        status.put("outdoor", outdoor.current(me));
+        return status;
     }
 
     @PostMapping("/api/employee/attendance/face")

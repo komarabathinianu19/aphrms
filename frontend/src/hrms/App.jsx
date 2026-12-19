@@ -202,7 +202,7 @@ export default function App() {
           >
             <Search size={16} />
             <input
-              placeholder="Search employeesâ€¦"
+              placeholder="Search employees"
               value={q}
               onChange={event =>
                 setQ(event.target.value)

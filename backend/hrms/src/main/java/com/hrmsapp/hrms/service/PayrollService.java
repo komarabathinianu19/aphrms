@@ -29,7 +29,7 @@ import com.hrmsapp.hrms.repository.LeaveRequestRepository;
  *  - Late days come from the attendance records (see {@link AttendancePolicy}).
  *  - Months that are not paid yet are calculated live, so a salary edit or a corrected check-in shows
  *    straight away. Paying a month stores a locked copy that later edits cannot change.
- *  - Super Admin has no late rule, so nothing is ever cut from the Super Admin's salary.
+ *  - Super Admin has no late rule; attendance-based accrual applies to all roles.
  *
  * Who sees what: Super Admin sees everyone. Admin sees Employees, Team Leaders, Department Heads and
  * their own payslip. Everyone else only sees their own payslip.
@@ -83,7 +83,8 @@ public class PayrollService {
 
     private record Calc(BigDecimal salary, int daysInMonth, int presentDays, int lateCount, List<LateDay> lateDays,
                         BigDecimal deductionDays, BigDecimal perDay, BigDecimal deduction, BigDecimal net,
-                        List<LocalDate> absent) {}
+                        List<LocalDate> absent, BigDecimal gross, BigDecimal payableDays,
+                        Map<LocalDate, PayrollAccrual.Day> dayStatuses) {}
 
     private static boolean isSuper(String role) {
         return role != null && "SUPERADMIN".equalsIgnoreCase(role.trim());
@@ -132,30 +133,34 @@ public class PayrollService {
 
     // ---------------- calculation ----------------
 
-    private Calc calc(Person p, BigDecimal salary, YearMonth ym, List<AttendanceLite> mine) {
+    private Calc calc(Person p, BigDecimal salary, YearMonth ym, List<AttendanceLite> mine, LocalDate today) {
         int days = ym.lengthOfMonth();
-        List<LateDay> lates = new ArrayList<>();
-        List<LocalDate> absent = List.of();
-        if (!p.exempt()) {
-            // coming in late on a weekly off or holiday never cuts salary
-            Set<LocalDate> off = calendar.daysOff(p.actorId(), p.deptId(), ym.atDay(1), ym.atEndOfMonth());
-            mine.stream()
-                    .filter(r -> !off.contains(r.getWorkDate()))
-                    .sorted(Comparator.comparing(r -> r.getWorkDate()))
-                    .filter(r -> AttendancePolicy.isLate(r.getCheckInAt()))
-                    .forEach(r -> lates.add(new LateDay(r.getWorkDate(), r.getCheckInAt().toLocalTime().format(HM),
-                            AttendancePolicy.minutesLate(r.getCheckInAt()))));
-            Set<LocalDate> present = new HashSet<>();
-            mine.forEach(r -> present.add(r.getWorkDate()));
-            absent = AttendancePolicy.absentDays(ym.atDay(1), ym.atEndOfMonth(), LocalDate.now(ZONE), p.joined(),
-                    off, present, paidLeave(p, ym, off));
+        Set<LocalDate> off = calendar.daysOff(p.actorId(), p.deptId(), ym.atDay(1), ym.atEndOfMonth());
+        Map<LocalDate, LocalDateTime> checkIns = new HashMap<>();
+        for (AttendanceLite r : mine) {
+            LocalDate date = r.getWorkDate();
+            LocalDateTime checkIn = r.getCheckInAt();
+            if (date != null && checkIn != null && date.equals(checkIn.toLocalDate())) {
+                // Defensive de-duplication; the attendance table normally has one row per person/day.
+                checkIns.merge(date, checkIn, (a, b) -> a.isBefore(b) ? a : b);
+            }
         }
-        int half = (int) lates.stream().filter(PayrollService::isHalfDay).count();
-        int counted = lates.size() - half;
-        BigDecimal cutDays = AttendancePolicy.deductionDays(counted, half).add(BigDecimal.valueOf(absent.size()));
-        BigDecimal perDay = AttendancePolicy.perDay(salary, days);
-        BigDecimal cut = AttendancePolicy.deductionAmount(salary, days, cutDays);
-        return new Calc(salary, days, mine.size(), counted, lates, cutDays, perDay, cut, salary.subtract(cut), absent);
+        PayrollAccrual.Result result = PayrollAccrual.calculate(ym, today, p.joined(), salary, checkIns,
+                off, paidLeave(p, ym, off), p.exempt());
+        List<LocalDate> present = result.days(PayrollAccrual.Day.PRESENT);
+        List<LateDay> lates = new ArrayList<>();
+        if (!p.exempt()) {
+            for (LocalDate date : present) {
+                LocalDateTime checkIn = checkIns.get(date);
+                if (AttendancePolicy.isLate(checkIn)) {
+                    lates.add(new LateDay(date, checkIn.toLocalTime().format(HM), AttendancePolicy.minutesLate(checkIn)));
+                }
+            }
+        }
+        int counted = (int) lates.stream().filter(d -> !isHalfDay(d)).count();
+        return new Calc(salary, days, present.size(), counted, lates, result.deductionDays(),
+                AttendancePolicy.perDay(salary, days), result.deduction(), result.net(),
+                result.days(PayrollAccrual.Day.ABSENT), result.gross(), result.payableDays(), result.dates());
     }
 
     /** approved leave days inside the monthly allowance; extra leave days are unpaid */
@@ -163,7 +168,8 @@ public class PayrollService {
         return leaves.findByActorIdOrderByIdDesc(p.actorId()).stream()
                 .filter(l -> "Approved".equals(l.status))
                 .flatMap(l -> l.dateList().stream())
-                .filter(d -> YearMonth.from(d).equals(ym) && !off.contains(d))
+                .filter(d -> YearMonth.from(d).equals(ym) && !off.contains(d)
+                        && (p.joined() == null || !d.isBefore(p.joined())))
                 .distinct().sorted()
                 .limit(LeavePolicy.monthlyQuota(p.gender()))
                 .collect(java.util.stream.Collectors.toSet());
@@ -201,12 +207,39 @@ public class PayrollService {
         m.put("perDaySalary", c.perDay());
         m.put("deduction", c.deduction());
         m.put("net", c.net());
+        m.put("earnedSalary", c.net());
+        m.put("grossAccrued", c.gross());
+        m.put("payableDays", c.payableDays());
+        // Old paid snapshots have no day-level breakdown; do not invent historical attendance.
+        m.put("dayStatuses", c.dayStatuses() == null ? null : c.dayStatuses().entrySet().stream()
+                .collect(java.util.stream.Collectors.toMap(e -> e.getKey().toString(), e -> e.getValue().name(),
+                        (a, b) -> a, LinkedHashMap::new)));
+        m.put("paidOffDays", c.dayStatuses() == null ? null : count(c.dayStatuses(), PayrollAccrual.Day.PAID_OFF));
+        m.put("paidLeaveDays", c.dayStatuses() == null ? null : count(c.dayStatuses(), PayrollAccrual.Day.PAID_LEAVE));
+        m.put("awaitingCheckIn", c.dayStatuses() != null && c.dayStatuses().containsValue(PayrollAccrual.Day.AWAITING_CHECK_IN));
         m.put("status", status);
         m.put("paidAt", paidAt == null ? null : paidAt.toString());
         m.put("paidBy", paidBy);
         // for the screen: "2 more late days and half a day is cut"
         m.put("latesLeftBeforeCut", p.exempt() ? null : AttendancePolicy.latesLeftBeforeCut(c.lateCount()));
         return m;
+    }
+
+    private static long count(Map<LocalDate, PayrollAccrual.Day> dates, PayrollAccrual.Day day) {
+        return dates.values().stream().filter(v -> v == day).count();
+    }
+
+    private static String encodeDates(Map<LocalDate, PayrollAccrual.Day> dates) {
+        return dates.values().stream().map(Enum::name).collect(java.util.stream.Collectors.joining(","));
+    }
+
+    private static Map<LocalDate, PayrollAccrual.Day> decodeDates(String detail, String month) {
+        if (detail == null || detail.isBlank()) return null;
+        YearMonth ym = YearMonth.parse(month);
+        String[] values = detail.split(",");
+        Map<LocalDate, PayrollAccrual.Day> dates = new LinkedHashMap<>();
+        for (int i = 0; i < values.length; i++) dates.put(ym.atDay(i + 1), PayrollAccrual.Day.valueOf(values[i]));
+        return dates;
     }
 
     private Map<String, Object> fromSlip(Payslip s, boolean exempt) {
@@ -220,10 +253,15 @@ public class PayrollService {
             }
         }
         Person p = new Person(s.actorId, s.name, s.employeeCode, s.jobRole, s.monthlySalary, exempt, s.actorId < 0, s.deptId, null, null);
+        Map<LocalDate, PayrollAccrual.Day> dates = decodeDates(s.attendanceDetail, s.month);
+        BigDecimal gross = s.grossAccrued == null ? s.netPay.add(s.deductionAmount) : s.grossAccrued;
+        BigDecimal payable = dates == null ? BigDecimal.valueOf(s.daysInMonth).subtract(s.deductionDays)
+                : BigDecimal.valueOf(count(dates, PayrollAccrual.Day.PRESENT) + count(dates, PayrollAccrual.Day.PAID_OFF)
+                        + count(dates, PayrollAccrual.Day.PAID_LEAVE) + count(dates, PayrollAccrual.Day.ABSENT)).subtract(s.deductionDays);
         Calc c = new Calc(s.monthlySalary, s.daysInMonth, s.presentDays, s.lateCount, lates, s.deductionDays,
                 s.perDaySalary, s.deductionAmount, s.netPay,
                 s.absentDetail == null || s.absentDetail.isBlank() ? List.of()
-                        : Arrays.stream(s.absentDetail.split(",")).map(LocalDate::parse).toList());
+                        : Arrays.stream(s.absentDetail.split(",")).map(LocalDate::parse).toList(), gross, payable, dates);
         return view(p, s.month, c, s.status, s.paidAt, s.paidBy);
     }
 
@@ -250,7 +288,7 @@ public class PayrollService {
             }
         }
         for (User u : users.findAll()) {
-            if (u.isActive() && isAdminAccount(u.getRole()) && (viewerIsSuper || (viewerId != null && viewerId == -u.getId()))) {
+            if (u.isActive() && isAdminAccount(u.getRole()) && (u.getCreatedAt() == null || !u.getCreatedAt().atZone(ZONE).toLocalDate().isAfter(end)) && (viewerIsSuper || (viewerId != null && viewerId == -u.getId()))) {
                 out.add(person(u));
             }
         }
@@ -271,6 +309,7 @@ public class PayrollService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> sheet(String month, Long viewerId, boolean viewerIsSuper) {
         YearMonth ym = parse(month);
+        LocalDate today = LocalDate.now(ZONE);
         String key = ym.toString();
         Map<Long, List<AttendanceLite>> byActor = monthRecords(ym);
         Map<Long, Payslip> paid = new HashMap<>();
@@ -284,7 +323,7 @@ public class PayrollService {
             if (s != null) {
                 out.add(fromSlip(s, p.exempt()));
             } else {
-                Calc c = calc(p, p.salary(), ym, byActor.getOrDefault(p.actorId(), List.of()));
+                Calc c = calc(p, p.salary(), ym, byActor.getOrDefault(p.actorId(), List.of()), today);
                 out.add(view(p, key, c, "Pending", null, null));
             }
         }
@@ -292,7 +331,7 @@ public class PayrollService {
         for (Payslip s : paid.values()) {
             boolean visible = s.actorId >= 0 || viewerIsSuper || (viewerId != null && viewerId.equals(s.actorId));
             if (!shown.contains(s.actorId) && visible) {
-                out.add(fromSlip(s, false));
+                out.add(fromSlip(s, "Super Admin".equalsIgnoreCase(s.jobRole)));
             }
         }
         return out;
@@ -305,7 +344,11 @@ public class PayrollService {
     @Transactional
     public Map<String, Object> pay(String month, List<Long> ids, Long viewerId, boolean viewerIsSuper, String paidBy) {
         YearMonth ym = parse(month);
+        LocalDate today = LocalDate.now(ZONE);
         String key = ym.toString();
+        if (!ym.isBefore(YearMonth.from(today))) {
+            throw new IllegalArgumentException("Payroll can be marked paid only after the month ends.");
+        }
         Map<Long, List<AttendanceLite>> byActor = monthRecords(ym);
         Set<Long> wanted = ids == null || ids.isEmpty() ? null : new HashSet<>(ids);
 
@@ -322,7 +365,7 @@ public class PayrollService {
                 noSalary++;
                 continue;
             }
-            Calc c = calc(p, p.salary(), ym, byActor.getOrDefault(p.actorId(), List.of()));
+            Calc c = calc(p, p.salary(), ym, byActor.getOrDefault(p.actorId(), List.of()), today);
             Payslip s = new Payslip();
             s.actorId = p.actorId();
             s.month = key;
@@ -338,6 +381,8 @@ public class PayrollService {
             s.perDaySalary = c.perDay();
             s.deductionAmount = c.deduction();
             s.netPay = c.net();
+            s.grossAccrued = c.gross();
+            s.attendanceDetail = encodeDates(c.dayStatuses());
             s.lateDetail = encode(c.lateDays());
             s.absentDetail = c.absent().stream().map(LocalDate::toString).collect(java.util.stream.Collectors.joining(","));
             s.status = "Paid";
@@ -390,7 +435,8 @@ public class PayrollService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> mine(Long actorId) {
         Person p = findPerson(actorId);
-        YearMonth now = YearMonth.now(ZONE);
+        LocalDate today = LocalDate.now(ZONE);
+        YearMonth now = YearMonth.from(today);
         YearMonth first = p.joined() == null ? now.minusMonths(HISTORY_MONTHS - 1) : YearMonth.from(p.joined());
         Map<String, Payslip> paid = new HashMap<>();
         payslips.findByActorId(actorId).forEach(s -> paid.put(s.month, s));
@@ -404,7 +450,7 @@ public class PayrollService {
             }
             List<AttendanceLite> mine = records.findLiteByEmployeeIdAndWorkDateBetweenOrderByWorkDate(
                     actorId, ym.atDay(1), ym.atEndOfMonth());
-            out.add(view(p, ym.toString(), calc(p, p.salary(), ym, mine), "Pending", null, null));
+            out.add(view(p, ym.toString(), calc(p, p.salary(), ym, mine, today), "Pending", null, null));
         }
         return out;
     }

@@ -72,7 +72,7 @@ function Overview({ superAdmin }) {
       <Stat icon={CalendarCheck} k="Present today" v={c.checkedIn} sub={c.late + ' late arrivals'} c="#39B54A" />
       {!superAdmin && c.onLeave != null && <Stat icon={Leaf} k="On leave" v={c.onLeave} sub={c.waitingHead + ' requests with heads'} c="#14a3a3" />}
       {!superAdmin && c.open != null && <Stat icon={CheckSquare} k="Open tasks" v={c.open} sub={c.urgent + ' urgent'} c="#0a8f9c" />}
-      {c.net != null && <Stat icon={Coins} k="Net payroll" v={inr(c.net)} sub={monthShort() + ' · ' + c.payrollPeople + ' people'} c="#6b7f8e" />}
+      {c.net != null && <Stat icon={Coins} k="Earned payroll" v={inr(c.net)} sub={monthShort() + ' · ' + c.payrollPeople + ' people'} c="#6b7f8e" />}
     </div>
     <div className="overview-panels">
       <Panel icon={CalendarCheck} title="Attendance trend" sub="Share of active staff checked in over the last 7 days">

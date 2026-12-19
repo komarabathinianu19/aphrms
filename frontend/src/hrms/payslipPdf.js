@@ -54,21 +54,22 @@ export async function payslipPdf(r) {
     ['Pay Date', r.paidAt ? r.paidAt.slice(0, 10).split('-').reverse().join('/') : 'Not paid yet']]
     .forEach(([k, v], i) => { const y = 48 + i * 7.5; text(k, 16, y, 9.5, 120); text(':', 52, y); text(v, 56, y); });
 
-  const lop = r.exempt ? 0 : Number(r.deductionDays || 0);
+  const lop = Number(r.deductionDays || 0);
+  const gross = Number(r.grossAccrued ?? r.monthlySalary);
   doc.setFillColor(236, 252, 241).roundedRect(130, 36, 66, 22, 2.5, 2.5, 'F');
   doc.setFillColor(92, 200, 110).rect(135, 41, 1, 12, 'F');
   box(130, 36, 66, 40);
   text(money(r.net), 139, 47, 17);
   text('Total Net Pay', 139, 53, 9, 110);
   line(135, 60, 191, true);
-  [['Paid Days', Number(r.daysInMonth) - lop], ['LOP Days', lop]].forEach(([k, v], i) => { const y = 66 + i * 6.5; text(k, 136, y, 9.5, 120); text(':', 168, y); text(v, 172, y); });
+  [['Paid Days', r.payableDays ?? Number(r.daysInMonth) - lop], ['LOP Days', lop]].forEach(([k, v], i) => { const y = 66 + i * 6.5; text(k, 136, y, 9.5, 120); text(':', 168, y); text(v, 172, y); });
 
-  const a = split(r.monthlySalary);
+  const a = split(gross);
   const earn = [['Basic', a.basic], ['House Rent Allowance', a.hra], ['Other Allowances', a.other]];
   const cut = [['Income Tax', 0], ['Provident Fund', 0], ['Loss of Pay', r.deduction]];
   doc.setFillColor(248, 248, 249).rect(14.3, 123, 181.4, 9.7, 'F');
   box(14, 87, 182, 46);
-  [[18, 101, 'EARNINGS', earn, 'Gross Earnings', r.monthlySalary], [109, 192, 'DEDUCTIONS', cut, 'Total Deductions', r.deduction]]
+  [[18, 101, 'EARNINGS', earn, 'Gross Earnings', gross], [109, 192, 'DEDUCTIONS', cut, 'Total Deductions', r.deduction]]
     .forEach(([x, right, title, rows, total, sum]) => {
       text(title, x, 94, 9, 40, true); text('AMOUNT', right, 94, 9, 40, true, 'right'); line(x, 97.5, right, true);
       rows.forEach(([k, v], i) => { const y = 104 + i * 7.5; text(k, x, y); text(money(v), right, y, 9.5, 20, true, 'right'); });
